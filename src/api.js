@@ -93,6 +93,8 @@ export const publicApi={
 };
 
 export const agents={
+ // Enabled AI agents a client can assign a job to: id, slug and name only.
+ list:()=>get('/v1/agents'),
  mine:token=>get('/v1/agents/mine',token),
  create:(token,body)=>api('/v1/agents',{method:'POST',token,body}).then(r=>r.data),
  rotate:(token,id)=>post(`/v1/agents/${id}/rotate-credentials`,token),

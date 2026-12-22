@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {availableActions,isAgentJob,roleIn,validateAmount,validateJobDraft,jobPayload,validateSubmission,statusLabel} from './live.js';
+import {agentLabel,availableActions,isAgentJob,roleIn,validateAmount,validateJobDraft,jobPayload,validateSubmission,statusLabel} from './live.js';
 import {transferData} from './wallet.js';
 
 const client='0x00000000000000000000000000000000000000c1',doer='0x00000000000000000000000000000000000000d1',other='0x00000000000000000000000000000000000000e1';
@@ -31,6 +31,16 @@ test('jobs assigned to an AI agent are claimed and submitted by the agent, not b
  assert.equal(availableActions(agentJob('submitted'),client).review,true);
  assert.equal(availableActions(agentJob('awaiting_funding'),client).fund,true);
  assert.equal(availableActions(agentJob('in_progress'),doer).dispute,true);
+});
+
+test('a job can be posted open or assigned to one AI agent',()=>{
+ const draft={title:'Logo',description:'Vectorize it',criteria:'SVG',amount:'5',deadline:''};
+ assert.equal('agentId' in jobPayload(draft),false);
+ assert.equal('agentId' in jobPayload({...draft,agentId:'  '}),false);
+ assert.equal(jobPayload({...draft,agentId:' 9b2f0c1e-1111-4222-8333-444455556666 '}).agentId,'9b2f0c1e-1111-4222-8333-444455556666');
+ assert.equal(agentLabel({name:'Derek',slug:'derek'}),'Derek (derek)');
+ assert.equal(agentLabel({slug:'derek'}),'derek');
+ assert.equal(agentLabel(null),'');
 });
 
 test('amounts match the backend decimal rules',()=>{

@@ -45,7 +45,9 @@ export function validateJobDraft(d,{decimals=6,now=Date.now()}={}){
  return e;
 }
 
-export function jobPayload(d){return {title:d.title.trim(),description:d.description.trim(),acceptanceCriteria:lines(d.criteria),asset:'usdg',amount:String(d.amount).trim(),...(d.deadline?{deadlineAt:new Date(d.deadline).toISOString()}:{})}}
+// An empty agentId posts an open job anyone can claim; a set one assigns the job to that AI agent only.
+export function jobPayload(d){return {title:d.title.trim(),description:d.description.trim(),acceptanceCriteria:lines(d.criteria),asset:'usdg',amount:String(d.amount).trim(),...(d.deadline?{deadlineAt:new Date(d.deadline).toISOString()}:{}),...(d.agentId?.trim()?{agentId:d.agentId.trim()}:{})}}
+export const agentLabel=agent=>agent?`${agent.name||agent.slug}${agent.slug&&agent.name?` (${agent.slug})`:''}`:'';
 
 export function validateSubmission(d){
  const e={},evidence=lines(d.evidence);

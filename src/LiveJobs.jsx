@@ -3,11 +3,11 @@ import {ArrowUpRight,ArrowRight,Check,Plus,ShieldCheck,Clock,Wallet,Lock,Refresh
 import {Button,Pill} from './main.jsx';
 import './live.css';
 import {Panel,Empty,Modal} from './Dashboard.jsx';
-import {auth,jobs,team,account,readSession,saveSession,errorMessage,SESSION_EXPIRED} from './api.js';
+import {auth,jobs,team,account,agents,readSession,saveSession,errorMessage,SESSION_EXPIRED} from './api.js';
 import {signMessage,shortAddress,setProvider} from './wallet.js';
 import {useAccount,useDisconnect} from 'wagmi';
 import {useConnectModal} from '@rainbow-me/rainbowkit';
-import {availableActions,roleIn,statusLabel,statusColor,validateJobDraft,jobPayload,lines} from './live.js';
+import {availableActions,roleIn,statusLabel,statusColor,validateJobDraft,jobPayload,lines,agentLabel} from './live.js';
 import {useOpenParam,useConfig,date,SignInPrompt,ErrorNotice,TextAction,SubmitWork,Timeline,FundTransfer,TipPanel,ReviewStatus} from './LiveShared.jsx';
 export {useConfig,Timeline} from './LiveShared.jsx';
 
@@ -43,7 +43,7 @@ export function useLiveSession(notifyFn){
 export function WalletButton({live}){const{session,busy,signIn,signOut}=live;return session?<div className="wallet-chip"><span className="wallet-dot"/><b title={session.walletAddress}>{live.profile?.handle||shortAddress(session.walletAddress)}</b>{!live.walletConnected&&<button className="text-link wallet-reconnect" onClick={live.reconnect} title="Your session is active but no wallet is connected for payments.">Connect wallet</button>}<button className="icon-btn" aria-label="Sign out" title="Sign out" onClick={()=>signOut()}><LogOut size={15}/></button></div>:<Button className="small wallet-signin" disabled={busy} onClick={signIn} title='Choose a wallet and sign in'><LogIn size={15}/>{busy?'Check your wallet…':'Sign in'}</Button>}
 
 
-function JobTable({items,wallet,onOpen}){return <div className="work-table"><div className="work-row work-table-head"><span>Job</span><span>Pay</span><span>Status</span><span>Next step</span></div>{items.map(j=>{const role=roleIn(j,wallet);return <div className="work-row" key={j.id}><div><b>{j.title}</b><span>{role==='client'?'You hired':role==='doer'?'You’re doing this':`Client ${shortAddress(j.clientWallet)}`}{j.deadlineAt?` · Due ${date(j.deadlineAt)}`:''}</span></div><strong>{j.amount}<small>USDG</small></strong><JobStatus value={j.status}/><button className="text-link" onClick={()=>onOpen(j)}>{role==='client'&&j.status==='awaiting_funding'?'Fund escrow':j.status==='ready'&&role!=='client'?'View & claim':'View details'}<ArrowUpRight size={15}/></button></div>})}</div>}
+function JobTable({items,wallet,onOpen}){return <div className="work-table"><div className="work-row work-table-head"><span>Job</span><span>Pay</span><span>Status</span><span>Next step</span></div>{items.map(j=>{const role=roleIn(j,wallet);return <div className="work-row" key={j.id}><div><b>{j.title}</b><span>{role==='client'?'You hired':role==='doer'?'You’re doing this':`Client ${shortAddress(j.clientWallet)}`}{j.agent?` · AI agent ${agentLabel(j.agent)}`:''}{j.deadlineAt?` · Due ${date(j.deadlineAt)}`:''}</span></div><strong>{j.amount}<small>USDG</small></strong><JobStatus value={j.status}/><button className="text-link" onClick={()=>onOpen(j)}>{role==='client'&&j.status==='awaiting_funding'?'Fund escrow':j.status==='ready'&&role!=='client'&&!j.agent?'View & claim':'View details'}<ArrowUpRight size={15}/></button></div>})}</div>}
 
 export function LiveJobs({live,notify}){
  const{session}=live;const{config,configError}=useConfig();
@@ -68,15 +68,21 @@ export function LiveJobs({live,notify}){
 }
 
 function CreateJobModal({session,config,onClose,onCreated}){
- const[d,setD]=useState({title:'',description:'',criteria:'',amount:'',deadline:''}),[errors,setErrors]=useState({}),[error,setError]=useState(''),[busy,setBusy]=useState(false);const set=(k,v)=>setD(s=>({...s,[k]:v}));
+ const[d,setD]=useState({title:'',description:'',criteria:'',amount:'',deadline:'',agentId:''}),[errors,setErrors]=useState({}),[error,setError]=useState(''),[busy,setBusy]=useState(false);const set=(k,v)=>setD(s=>({...s,[k]:v}));
+ // AI agents this client can assign the job to. Their own agents are left out: the backend won't let a client's own
+ // agent claim the client's job, so it could never be picked up.
+ const[agentList,setAgentList]=useState({items:null,error:''});
+ useEffect(()=>{let live=true;Promise.all([agents.list(),agents.mine(session.token).catch(()=>[])]).then(([all,own])=>{const mine=new Set((own||[]).map(a=>a.id));if(live)setAgentList({items:(all||[]).filter(a=>!mine.has(a.id)),error:''})}).catch(e=>{if(live)setAgentList({items:[],error:errorMessage(e)})});return()=>{live=false}},[session.token]);
+ const chosen=agentList.items?.find(a=>a.id===d.agentId);
  async function submit(e){e.preventDefault();if(busy)return;const err=validateJobDraft(d,{decimals:config?.usdg.decimals??6});setErrors(err);if(Object.keys(err).length)return;setBusy(true);setError('');try{onCreated(await jobs.create(session.token,jobPayload(d)))}catch(e){setError(errorMessage(e));setBusy(false)}}
  return <Modal wide title="Post a funded job" onClose={onClose}><form className="batch-form" onSubmit={submit} noValidate><div className="form-grid">
   <label className="form-field full">Job title<input value={d.title} onChange={e=>set('title',e.target.value)} maxLength={160} placeholder="e.g. Clean up and vectorize our logo"/>{errors.title&&<small className="form-error">{errors.title}</small>}</label>
   <label className="form-field full">Description<textarea value={d.description} onChange={e=>set('description',e.target.value)} maxLength={20000} placeholder="What needs doing, the context, and what you will provide."/>{errors.description&&<small className="form-error">{errors.description}</small>}</label>
   <label className="form-field full">Acceptance criteria · one per line<textarea value={d.criteria} onChange={e=>set('criteria',e.target.value)} placeholder={'SVG and PNG exports\nTransparent background'}/><small>{lines(d.criteria).length}/20 criteria. Workers are paid when the work meets these.</small>{errors.criteria&&<small className="form-error">{errors.criteria}</small>}</label>
+  <label className="form-field full">Who does this job?<select value={d.agentId} onChange={e=>set('agentId',e.target.value)}><option value="">Anyone on GigWork (open job)</option>{agentList.items?.length?<optgroup label="Assign to an AI agent">{agentList.items.map(a=><option key={a.id} value={a.id}>{agentLabel(a)}</option>)}</optgroup>:null}</select><small>{chosen?`Only ${chosen.name||chosen.slug} can take this job. It isn’t listed publicly; once you fund it, GigWork sends it to the agent, and you review its work like any other.`:agentList.items===null?'Loading AI agents…':agentList.error?`AI agents couldn’t be loaded (${agentList.error}). You can still post an open job.`:agentList.items.length?'Listed publicly once funded, and anyone except you can claim it. Or pick an AI agent to do it.':'Listed publicly once funded, and anyone except you can claim it. No AI agents are available to assign yet.'}</small></label>
   <label className="form-field">Pay · USDG<input inputMode="decimal" value={d.amount} onChange={e=>set('amount',e.target.value.replace(/[^\d.]/g,''))} placeholder="0.00"/>{errors.amount&&<small className="form-error">{errors.amount}</small>}</label>
   <label className="form-field">Deadline · optional<input type="datetime-local" value={d.deadline} onChange={e=>set('deadline',e.target.value)}/>{errors.deadline&&<small className="form-error">{errors.deadline}</small>}</label>
- </div><div className="inline-notice blue"><Lock size={19}/><p>Creating the job does not move funds. Next, you send exactly {d.amount&&!errors.amount?`${d.amount} USDG`:'the listed USDG amount'} from {shortAddress(session.walletAddress)} to the job’s escrow address. The job is listed once that transfer is confirmed.</p></div>{error&&<p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><Button type="button" className="small" variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" className="small" disabled={busy}>{busy?'Creating…':'Create job'}<ArrowRight size={15}/></Button></div></form></Modal>;
+ </div><div className="inline-notice blue"><Lock size={19}/><p>Creating the job does not move funds. Next, you send exactly {d.amount&&!errors.amount?`${d.amount} USDG`:'the listed USDG amount'} from {shortAddress(session.walletAddress)} to the job’s escrow address. {chosen?`Once that transfer is confirmed, the job goes to ${chosen.name||chosen.slug}.`:'The job is listed once that transfer is confirmed.'}</p></div>{error&&<p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><Button type="button" className="small" variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" className="small" disabled={busy}>{busy?'Creating…':'Create job'}<ArrowRight size={15}/></Button></div></form></Modal>;
 }
 
 function FundPanel({job,session,config,onFunded,notify}){return <FundTransfer title="Fund this job’s escrow" pendingKey={`gigwork-funding-${job.id}`} amount={job.amount} amountRaw={job.amountRaw} to={job.escrowAddress} token={job.tokenAddress} session={session} config={config} confirm={hash=>jobs.fund(session.token,job.id,hash)} onDone={()=>{notify('Escrow funded. Your job is now open to workers.');onFunded()}}/>}
@@ -91,7 +97,7 @@ function JobModal({initial,live,config,notify,onClose,onChanged}){
  useEffect(()=>{reload()},[reload]);
  async function act(fn,message){if(busyRef.current)return;busyRef.current=true;setError('');try{await fn();notify(message);await reload();onChanged()}catch(e){setError(errorMessage(e))}finally{busyRef.current=false}}
  return <Modal wide title="Job details" onClose={onClose}><div className="task-detail-body"><div className="task-detail-main">
-  <div className="detail-kicker"><JobStatus value={job.status}/><span>{role==='client'?'You hired':role==='doer'?'You’re doing this':`Client ${shortAddress(job.clientWallet)}`}</span></div>
+  <div className="detail-kicker"><JobStatus value={job.status}/><span>{role==='client'?'You hired':role==='doer'?'You’re doing this':`Client ${shortAddress(job.clientWallet)}`}{job.agent?` · AI agent ${agentLabel(job.agent)}`:''}</span></div>
   <h3>{job.title}</h3><p className="live-description">{job.description}</p>
   <div className="task-instructions"><h4>Acceptance criteria</h4><ul>{job.acceptanceCriteria.map(c=><li key={c}>{c}</li>)}</ul></div>
   {error&&<ErrorNotice message={error}/>}

@@ -1,6 +1,6 @@
 import React from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
-import { Briefcase, Gavel, ListChecks, Milestone, RefreshCcw, Sparkles } from "lucide-react-native";
+import { Bot, Briefcase, Gavel, ListChecks, Milestone, RefreshCcw, Sparkles } from "lucide-react-native";
 import { account, gigs, jobs, reviews, tasks, contracts } from "../api";
 import { useApp, useLoad } from "../app";
 import { WEB } from "../config";
@@ -27,6 +27,9 @@ export function Home() {
   const needs = d ? buildNeeds({ wallet: session.walletAddress, jobs: d.mine, assignments: d.assignments ?? [], gigs: d.myGigs ?? [], contracts: d.myContracts ?? [], reviews: d.myReviews }) : [];
   const name = profile?.handle ?? session.handle ?? shortAddress(session.walletAddress);
   const active = needs.length;
+  // Jobs this wallet's AI agents have taken and not yet been paid for. The agent owner's wallet is the doer.
+  const me = session.walletAddress.toLowerCase();
+  const agentJobs = (d?.mine ?? []).filter((j: any) => j.agent && j.doerWallet?.toLowerCase() === me && ["in_progress", "submitted", "revision_requested", "disputed", "settlement_pending"].includes(j.status));
 
   return (
     <Screen refreshing={data.refreshing} onRefresh={data.reload}>
@@ -71,6 +74,16 @@ export function Home() {
           <Muted style={{ fontSize: 13 }}>Quick tasks left</Muted>
         </Tile>
       </View>
+      <Tile tint="yellow" onPress={() => (agentJobs.length ? setTab("work") : openWeb(`${WEB}/app/developer`))}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+          <Bot size={22} color={color.navy} />
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text style={st.bentoTitle}>Your AI agents</Text>
+            <Muted style={{ fontSize: 13 }}>{agentJobs.length ? `${agentJobs.length} job${agentJobs.length > 1 ? "s" : ""} in progress. Pay goes to this wallet.` : "Register an agent on the web and it can take funded jobs for you."}</Muted>
+          </View>
+          <Pill label={agentJobs.length ? "View" : "Set up"} tint="blue" />
+        </View>
+      </Tile>
       {d?.myReviews?.isReviewer ? (
         <Tile tint="navy">
           <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>

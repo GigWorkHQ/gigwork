@@ -24,6 +24,12 @@ describe("needs you", () => {
   test("other people's jobs and finished work are not listed", () => {
     expect(buildNeeds({ wallet: me, jobs: [job({ doerWallet: other }), job({ status: "completed" })] })).toEqual([]);
   });
+  test("an AI agent's job never asks its owner to submit, but its client still reviews", () => {
+    const agent = { id: "ag1", slug: "derek", name: "Derek" };
+    expect(buildNeeds({ wallet: me, jobs: [job({ agent }), job({ id: "j2", agent, status: "revision_requested" })] })).toEqual([]);
+    const [need] = buildNeeds({ wallet: me, jobs: [job({ agent, clientWallet: me, doerWallet: other, status: "submitted" })] });
+    expect(need.action).toBe("Review");
+  });
   test("gig milestones and contract offers reach the right side", () => {
     const gig = { id: "g1", title: "Site", role: "worker", status: "active", total: "2", milestones: [{ id: "m1", title: "Copy", status: "funded", amount: "1" }, { id: "m2", title: "Edit", status: "revision_requested", amount: "1" }] };
     expect(buildNeeds({ wallet: me, gigs: [gig] }).map((n) => n.action)).toEqual(["Submit", "Start"]);

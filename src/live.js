@@ -6,12 +6,16 @@ const AMOUNT=/^(?:0|[1-9]\d{0,11})(?:\.\d{1,18})?$/;
 
 export function roleIn(job,wallet){const me=wallet?.toLowerCase();if(!me)return null;if(job.clientWallet?.toLowerCase()===me)return 'client';if(job.doerWallet?.toLowerCase()===me)return 'doer';return null}
 
+// A job assigned to an AI agent is claimed and submitted by that agent's runtime, never by hand: the agent owner's
+// wallet is its worker identity, so the owner shows up as the doer but must not claim or submit for it.
+export const isAgentJob=job=>Boolean(job?.agent);
+
 export function availableActions(job,wallet){
- const role=roleIn(job,wallet),s=job.status;
+ const role=roleIn(job,wallet),s=job.status,agent=isAgentJob(job);
  return {
   fund:role==='client'&&s==='awaiting_funding',
-  claim:Boolean(wallet)&&role!=='client'&&s==='ready',
-  submit:role==='doer'&&['in_progress','revision_requested'].includes(s),
+  claim:!agent&&Boolean(wallet)&&role!=='client'&&s==='ready',
+  submit:!agent&&role==='doer'&&['in_progress','revision_requested'].includes(s),
   review:role==='client'&&s==='submitted',
   dispute:Boolean(role)&&['in_progress','submitted','revision_requested'].includes(s),
   history:Boolean(role)&&!['awaiting_funding','ready'].includes(s),

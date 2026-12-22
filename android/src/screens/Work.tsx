@@ -82,9 +82,9 @@ function MyWork() {
     ];
   }, [t]);
   return (
-    <List load={load} empty={<Empty title="Nothing claimed yet" text="Work you claim, accept or are invited to shows up here." />}
+    <List load={load} empty={<Empty title="Nothing claimed yet" text="Work you claim, accept or are invited to shows up here, along with jobs your AI agents take." />}
       render={({ key, kind, item }) => {
-        if (kind === "job") return <Row key={key} tint="green" icon={<Briefcase size={18} color={color.navy} />} title={item.title} detail={`Job · ${item.amount} USDG`} trailing={<StatusPill map={JOB_STATUS} value={item.status} />} onPress={() => go({ kind: "job", id: item.id })} />;
+        if (kind === "job") return <Row key={key} tint="green" icon={<Briefcase size={18} color={color.navy} />} title={item.title} detail={item.agent ? `Your agent ${item.agent.name || item.agent.slug} · ${item.amount} USDG` : `Job · ${item.amount} USDG`} trailing={<StatusPill map={JOB_STATUS} value={item.status} />} onPress={() => go({ kind: "job", id: item.id })} />;
         if (kind === "assignment") return <Row key={key} tint="purple" icon={<ListChecks size={18} color={color.navy} />} title={item.title} detail={`Quick task #${item.itemPosition} · ${item.pay} USDG${item.status === "claimed" ? ` · ${relative(item.leaseUntil)}` : ""}`} trailing={<StatusPill map={TASK_STATUS} value={item.status} />} onPress={() => go({ kind: "assignment", id: item.id })} />;
         if (kind === "gig") return <Row key={key} tint="blue" icon={<Milestone size={18} color={color.navy} />} title={item.title} detail={`Gig · ${item.total} USDG${item.role === "invited" ? " · invitation" : ""}`} trailing={<StatusPill map={GIG_STATUS} value={item.status} />} onPress={() => go({ kind: "gig", id: item.id })} />;
         return <Row key={key} tint="yellow" icon={<Repeat size={18} color={color.navy} />} title={item.title} detail={`Contract · ${item.rate} USDG / ${item.periodDays} days`} trailing={<StatusPill map={CONTRACT_STATUS} value={item.status} />} onPress={() => go({ kind: "contract", id: item.id })} />;

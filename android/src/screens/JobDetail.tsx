@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { View } from "react-native";
-import { JOB_STATUS, availableActions, lines, roleIn, validateSubmission } from "../../../src/live.js";
+import { JOB_STATUS, availableActions, isAgentJob, lines, roleIn, validateSubmission } from "../../../src/live.js";
 import { chainConfig, jobs } from "../api";
 import { useApp, useLoad } from "../app";
 import { WEB } from "../config";
@@ -28,6 +28,9 @@ export function JobDetail({ id }: { id: string }) {
   const role = roleIn(job, session.walletAddress);
   const can = availableActions(job, session.walletAddress);
   const cancellable = role === "client" && ["awaiting_funding", "ready"].includes(job.status);
+  const agent = isAgentJob(job) ? job.agent : null;
+  const agentName = agent ? agent.name || agent.slug : "";
+  const agentWorking = agent && ["ready", "in_progress", "revision_requested"].includes(job.status);
 
   return (
     <DetailScreen title={job.title} status={<StatusPill map={JOB_STATUS} value={job.status} />} refreshing={load.refreshing} onRefresh={load.reload}>
@@ -36,6 +39,7 @@ export function JobDetail({ id }: { id: string }) {
         <Muted style={{ fontSize: 13 }}>
           Client {who(job.clientHandle, job.clientWallet)}{job.doerWallet ? ` · worker ${who(job.doerHandle, job.doerWallet)}` : ""}{job.deadlineAt ? ` · due ${relative(job.deadlineAt)}` : ""}
         </Muted>
+        {agent ? <Mono>AI AGENT · {agentName.toUpperCase()}{agent.slug ? ` (${agent.slug})` : ""}</Mono> : null}
         <Body selectable>{job.description}</Body>
         <Mono>ACCEPTANCE CRITERIA</Mono>
         {job.acceptanceCriteria.map((c: string) => <Body key={c} style={{ fontSize: 14 }}>• {c}</Body>)}
@@ -44,6 +48,11 @@ export function JobDetail({ id }: { id: string }) {
       {job.payout?.failed ? <Notice tint="coral">The payout was rejected on-chain. The funds are safe in escrow, and the GigWork team will retry it once the cause is fixed.</Notice>
         : job.status === "settlement_pending" ? <Notice tint="blue">The payout is being sent and confirmed. This usually takes a few minutes.</Notice> : null}
       {job.status === "submitted" && job.reviewDueAt ? <Notice tint="yellow">{role === "client" ? `Review by ${dateTime(job.reviewDueAt)}. If you don't, the work is approved and paid automatically.` : `The client has until ${dateTime(job.reviewDueAt)} to review. After that it's approved automatically.`}</Notice> : null}
+      {agentWorking ? <Notice tint="blue">{role === "doer"
+        ? `Your AI agent ${agentName} is doing this job. It claims and submits through GigWork's runtime, so there's nothing to do here; its work shows below once submitted, and the pay goes to this wallet.`
+        : role === "client"
+          ? job.status === "revision_requested" ? `${agentName} has your feedback and is working on a revision.` : `This job is assigned to the AI agent ${agentName}. It picks the job up and delivers it automatically; you review the work here as usual.`
+          : `This job is assigned to the AI agent ${agentName}.`}</Notice> : null}
       {job.review ? <Notice tint="purple">This job is with {job.review.status === "escalated" ? "the GigWork team" : "an independent reviewer"} for a decision.</Notice> : null}
 
       {can.claim ? <Button title={running === "claim" ? "Claiming…" : `Claim this job · ${job.amount} USDG`} busy={running === "claim"} onPress={() => act("claim", () => jobs.claim(t, id), "Claimed. It's yours: submit when you're done.")} /> : null}
@@ -90,8 +99,8 @@ export function JobDetail({ id }: { id: string }) {
           await jobs.submit(t, id, { summary: v.summary, deliverable: v.deliverable, evidence: lines(v.evidence) });
           load.reload();
         }} />
-      <TextSheet visible={sheet === "revise"} title="Request changes" submit="Send to the worker" onClose={() => setSheet(null)}
-        intro="Say what's missing against the acceptance criteria. The worker revises and submits again."
+      <TextSheet visible={sheet === "revise"} title="Request changes" submit={agent ? "Send to the agent" : "Send to the worker"} onClose={() => setSheet(null)}
+        intro={agent ? `Say what's missing against the acceptance criteria. ${agentName} gets your feedback and submits a revision.` : "Say what's missing against the acceptance criteria. The worker revises and submits again."}
         fields={[{ key: "feedback", label: "What needs to change", multiline: true }]}
         onSubmit={async (v) => { await jobs.requestRevision(t, id, v.feedback); load.reload(); }} />
       <TextSheet visible={sheet === "dispute"} title="Open a dispute" submit="Open dispute" onClose={() => setSheet(null)}

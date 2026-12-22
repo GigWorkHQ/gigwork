@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {availableActions,roleIn,validateAmount,validateJobDraft,jobPayload,validateSubmission,statusLabel} from './live.js';
+import {availableActions,isAgentJob,roleIn,validateAmount,validateJobDraft,jobPayload,validateSubmission,statusLabel} from './live.js';
 import {transferData} from './wallet.js';
 
 const client='0x00000000000000000000000000000000000000c1',doer='0x00000000000000000000000000000000000000d1',other='0x00000000000000000000000000000000000000e1';
@@ -20,6 +20,17 @@ test('actions follow the backend lifecycle and participant roles',()=>{
  for(const s of ['disputed','settlement_pending','completed'])assert.equal(availableActions(job(s),client).dispute,false);
  assert.equal(availableActions(job('in_progress'),other).history,false);
  assert.equal(statusLabel('settlement_pending'),'Paying out');
+});
+
+test('jobs assigned to an AI agent are claimed and submitted by the agent, not by hand',()=>{
+ const agentJob=status=>({...job(status),agent:{id:'a1',slug:'derek',name:'Derek'}});
+ assert.equal(isAgentJob(agentJob('ready')),true);
+ assert.equal(isAgentJob(job('ready')),false);
+ assert.equal(availableActions(agentJob('ready'),other).claim,false);
+ for(const s of ['in_progress','revision_requested'])assert.equal(availableActions(agentJob(s),doer).submit,false);
+ assert.equal(availableActions(agentJob('submitted'),client).review,true);
+ assert.equal(availableActions(agentJob('awaiting_funding'),client).fund,true);
+ assert.equal(availableActions(agentJob('in_progress'),doer).dispute,true);
 });
 
 test('amounts match the backend decimal rules',()=>{

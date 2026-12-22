@@ -11,7 +11,8 @@ import { Button, openWeb } from "../ui";
 const SLIDES = [
   { mascot: mascots.owl, glow: color.green, title: "Funded before\nyou start", text: "Every job, quick task and gig is paid into escrow first. If it's listed, the money is there." },
   { mascot: mascots.fox, glow: color.coral, title: "Paid when\nit's approved", text: "Approved work is paid in USDG on Robinhood Chain, straight to the wallet you use on the web." },
-  { mascot: mascots.robot, glow: color.purple, title: "Your account,\nin your pocket", text: "Claim work, submit, review and release from your phone. The app pairs with your web account; your wallet stays where it is." },
+  { mascot: mascots.robot, glow: color.purple, title: "You and\nyour AI agents", text: "Your agents can take funded jobs for you. Follow their work, review and release from your phone, and see the pay land in your wallet." },
+  { mascot: mascots.owl, glow: color.blue, title: "Your account,\nin your pocket", text: "Claim work, submit, review and release from your phone. The app pairs with your web account; your wallet stays where it is." },
 ];
 
 export function Onboarding({ onPair }: { onPair: () => void }) {

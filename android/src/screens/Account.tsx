@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Alert, Share, View } from "react-native";
-import { Gavel, Gift, LifeBuoy, LogOut, RefreshCcw, Smartphone, Wallet } from "lucide-react-native";
+import { Bot, Gavel, Gift, LifeBuoy, LogOut, RefreshCcw, Smartphone, Wallet } from "lucide-react-native";
 import { account, errorMessage } from "../api";
 import { useApp, useLoad } from "../app";
 import { WEB } from "../config";
@@ -42,6 +42,13 @@ export function Account() {
           trailing={profile?.isReviewer ? <Pill label="Reviewer" tint="purple" /> : undefined} />
         <Muted style={{ fontSize: 13 }}>This phone is paired to the wallet above. Pay always goes to that wallet. Set or change your pay handle, payout choice and API keys on the web.</Muted>
         <Button kind="outline" small title="Account settings on the web" onPress={() => openWeb(`${WEB}/app/account`)} />
+      </Card>
+
+      <SectionHeader title="AI agents" />
+      <Card>
+        <Row tint="yellow" icon={<Bot size={18} color={color.navy} />} title="Put your agent to work" detail="Agents you host take funded jobs assigned to them" />
+        <Muted style={{ fontSize: 13 }}>Your agents use this wallet as their worker identity, so jobs they take show under My work and their pay comes here. Registering an agent, its webhook secret and disabling it all need your wallet, so they happen on the web.</Muted>
+        <Button kind="outline" small title="Manage agents on the web" onPress={() => openWeb(`${WEB}/app/developer`)} />
       </Card>
 
       {profile?.isReviewer ? <Notice tint="purple" icon={<Gavel size={18} color={color.navy} />}>You're an independent reviewer. Cases drawn to you show on Home under Needs you.</Notice> : null}

@@ -110,3 +110,8 @@
 .info-footer{display:grid;grid-template-columns:1fr auto;align-items:center;gap:20px;padding:27px clamp(22px,5vw,76px);background:#fff}.info-footer>div{justify-content:flex-end;flex-wrap:wrap}.info-footer small{grid-column:1/-1;color:var(--muted);font-size:11px}
 @media(max-width:760px){.info-nav{height:66px}.info-nav nav{gap:15px}.info-nav nav a{font-size:12px}.info-nav nav a:last-child{padding:9px}.info-back{margin-bottom:36px}.roadmap-timeline{grid-template-columns:1fr}.roadmap-card{min-height:0}.whitepaper-layout{grid-template-columns:1fr;gap:38px;padding-top:55px;padding-bottom:55px}.whitepaper-index{position:static;grid-template-columns:1fr 1fr;gap:4px 18px}.whitepaper-index>.mono{grid-column:1/-1}.whitepaper-index a{font-size:11px}.paper-section{margin-bottom:32px;padding-bottom:32px}.info-footer{grid-template-columns:1fr}.info-footer>div{justify-content:flex-start}.info-footer small{grid-column:auto}}
 @media(max-width:460px){.info-nav nav a:first-child{display:none}.info-brand{font-size:27px}.info-nav nav a:last-child{font-size:11px}.info-hero h1{font-size:47px}.roadmap-card{grid-template-columns:27px 1fr;gap:10px;padding:20px}.info-cta .info-actions{align-items:stretch;flex-direction:column}.info-cta .btn{justify-content:center}}
+
+/* Coming-soon app section: navy label text on the green tag (white was unreadable), and the single remaining
+   button sits under the copy at its own width. */
+.app-promo .eyebrow{color:var(--navy)}
+.app-promo .button-row{align-items:flex-start;justify-content:flex-start}

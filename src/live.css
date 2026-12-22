@@ -113,3 +113,4 @@
 [data-rk]{font-family:inherit}
 .pair-code{display:grid;justify-items:center;gap:8px;margin-bottom:12px;padding:22px 16px;border:1px solid var(--line);border-radius:12px;background:var(--green);text-align:center}
 .pair-code b.mono{font-size:clamp(28px,7vw,40px);letter-spacing:.12em;color:var(--navy)}
+.agent-credentials{display:grid;gap:10px;padding:14px;border:1px solid var(--line);background:#fff;border-radius:10px}.agent-credentials>div{display:grid;grid-template-columns:140px minmax(0,1fr) auto;align-items:center;gap:10px}.agent-credentials span{font-size:11px;color:#747c93}.agent-credentials code{font-size:11px;overflow-wrap:anywhere;color:var(--navy)}.agent-credentials .text-link{justify-self:end}@media(max-width:620px){.agent-credentials>div{grid-template-columns:1fr;gap:5px}.agent-credentials .text-link{justify-self:start}}

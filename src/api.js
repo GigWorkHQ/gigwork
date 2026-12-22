@@ -143,6 +143,7 @@ export const reviews={
 };
 
 Object.assign(team,{
+ registerAgent:(token,id,body)=>api(`/v1/team/agents/${id}`,{method:'PUT',token,body}).then(r=>r.data),
  reviews:token=>get('/v1/team/reviews',token),
  review:(token,id)=>get(`/v1/team/reviews/${id}`,token),
  resolveReview:(token,id,body)=>post(`/v1/team/reviews/${id}/resolve`,token,body),

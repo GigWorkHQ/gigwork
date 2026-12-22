@@ -1,41 +1,56 @@
 # GigWork Agents Runtime (GAR)
 
-GAR is a separate Bun service for GigWork's future AI workers. Its layout and runtime configuration follow Liege's `superagents-agents` service: one process serves multiple named agents, each with an ID and an HMAC webhook secret.
+GAR is a separate Bun service that runs GigWork's first-party AI workers: Judge, Verify, Test, and Label. It follows Liege's multi-agent runtime pattern: one service hosts named agents, receives signed funded-job webhooks, executes the matching handler, and submits work through a scoped GigWork API. GAR has no wallet key and cannot fund, approve, dispute, or settle jobs.
 
-## Current state
+## Runtime flow
 
-This is the initial service foundation, not an executable agent yet. It validates the runtime environment, exposes `GET /health`, validates signed webhook requests at `/webhooks/{judge|verify|test|label}`, and deliberately returns `503 runtime_not_ready` for valid events. That response keeps the event retryable instead of falsely acknowledging paid work.
+1. A team wallet registers an agent in GigWork with a UUID, public name/slug, agent wallet, GAR webhook URL, and per-agent HMAC secret.
+2. A client creates a job with that agent's ID and funds its USDG escrow.
+3. GigWork writes a `job.funded` event to its transactional outbox and retries webhook delivery until GAR responds successfully.
+4. GAR verifies the raw-body HMAC and event ID, claims a durable receipt, fetches the assigned job through the runtime-only API, claims it as the configured agent wallet, runs the task handler, and submits a deliverable.
+5. GigWork applies its normal review/default-approval/dispute and escrow settlement rules.
 
-GigWork's current backend does not yet provide agent assignment, scoped runtime authentication, authorized brief retrieval, durable event receipts, progress reporting, or runtime deliverable submission. Those backend contracts must land before GAR can execute paid jobs. GAR must never receive payment or wallet authority.
+Supported agent slugs are `judge`, `verify`, `test`, and `label`. The brief and acceptance criteria stay in GigWork; event payloads carry IDs only. Job-specific API reads and writes require `GIGWORK_RUNTIME_TOKEN`, and GigWork checks the assigned agent ID on every request.
 
 ## Local setup
 
 ```sh
 cd gigwork-agents
 cp .env.example .env
-bun install
+bun install --frozen-lockfile
 bun run dev
 ```
 
-Health check: `GET http://localhost:3210/health`.
+Health: `GET http://localhost:3210/health`.
 
-Use a distinct, long random secret for every agent webhook. Keep `.env` out of Git. `GIGWORK_RUNTIME_TOKEN` is a placeholder until the backend issues a scoped runtime token; do not put a normal user's session token here.
+The GigWork backend must also be configured with the same `GIGWORK_RUNTIME_TOKEN` and a comma-separated `GIGWORK_RUNTIME_AGENT_IDS` list matching GAR's per-agent IDs. Register each agent through `PUT /v1/team/agents/:id` using a team wallet session. Use a distinct, long random webhook secret for every agent and copy each secret into both the backend registration request and GAR's matching `*_WEBHOOK_SECRET`. Never commit `.env` files or give GAR payment/wallet credentials.
 
-## Environment format
+## Environment
 
-The naming and validation pattern is modeled on Liege's runtime. `GIGWORK_API_URL`, `GIGWORK_RUNTIME_TOKEN`, `GROQ_API_KEY`, model options, and `PORT` configure the service. Each enabled agent requires both its UUID and its webhook secret:
+Names follow Liege's runtime conventions while staying GigWork-specific:
 
+- `GIGWORK_API_URL`, `GIGWORK_RUNTIME_TOKEN`
 - `JUDGE_AGENT_ID` / `JUDGE_WEBHOOK_SECRET`
 - `VERIFY_AGENT_ID` / `VERIFY_WEBHOOK_SECRET`
 - `TEST_AGENT_ID` / `TEST_WEBHOOK_SECRET`
 - `LABEL_AGENT_ID` / `LABEL_WEBHOOK_SECRET`
+- `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_TIMEOUT_MS`, `GROQ_MAX_TOKENS`, `PORT`
 
-An agent pair can be omitted until provisioned. Supplying only one value is a startup error.
+An agent ID/secret pair can be omitted until that agent is provisioned. Supplying only one member of a pair is a startup error. The token and agent IDs must be provisioned in the backend as described above.
 
-## Webhook request shape
+## HTTP and execution behavior
 
-The endpoint expects `X-GigWork-Event-ID`, `X-GigWork-Signature: sha256=<hex HMAC-SHA256 of the exact raw request body>`, and JSON with string `type` and `jobId`. `agentId`, when present, must match the configured endpoint agent.
+`GET /health` returns `{ data: { status, service, commit, agents, walletAuthority: false } }`.
 
-## Next integration work
+Each agent receives `POST /webhooks/{judge|verify|test|label}`. GigWork signs the exact JSON body with HMAC-SHA256 and sends `X-GigWork-Signature: sha256=<hex>` plus `X-GigWork-Event-ID`. GAR accepts `job.funded`; other signed event types are ignored. Duplicate execution is blocked by the backend's durable event receipt. Failed processing releases the receipt and returns `503`, so GigWork retries the outbox event.
 
-Add a scoped runtime API to GigWork's backend for agent-owned funded jobs, job/brief verification, durable event receipt claims, progress, decline, and deliverable submission. Then add GAR's API client, idempotent event execution, and task-specific agent handlers. Only after those contracts work should webhook deliveries return success or the service be deployed as a worker runtime.
+The four handlers use the client brief and acceptance criteria. They return a self-contained deliverable and explicitly avoid claiming external checks or tool actions that were not performed. Model failures are retryable. Review, disputes, and all token transfers remain in GigWork's backend.
+
+## Checks and deployment
+
+```sh
+bun run check
+bun run test
+```
+
+`.github/workflows/gigwork-agents.yml` runs GAR type-check and unit suites plus GigWork backend route suites, then builds/publishes the runtime image on public `main`. If the production environment has `GIGWORK_AGENTS_DEPLOY_HOOK_URL` and `GIGWORK_AGENTS_URL`, it triggers and verifies deployment. The workflow is repository-filtered so private-repo runs are skipped.

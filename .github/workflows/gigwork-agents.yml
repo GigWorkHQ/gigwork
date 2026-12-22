@@ -1,0 +1,189 @@
+name: GigWork Agents Runtime
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "gigwork-agents/**"
+      - "backend/src/agent-runtime.ts"
+      - "backend/src/agent-workers.ts"
+      - "backend/src/config.ts"
+      - "backend/src/auth.ts"
+      - "backend/src/common.ts"
+      - "backend/src/crypto.ts"
+      - "backend/src/jobs.ts"
+      - "backend/src/app.ts"
+      - "backend/src/index.ts"
+      - "backend/db/migrations/009_agent_workers.sql"
+      - "backend/tests/integration/routes.test.ts"
+      - "backend/.env.example"
+      - ".github/workflows/backend.yml"
+      - ".github/workflows/gigwork-agents.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "gigwork-agents/**"
+      - "backend/src/agent-runtime.ts"
+      - "backend/src/agent-workers.ts"
+      - "backend/src/config.ts"
+      - "backend/src/auth.ts"
+      - "backend/src/common.ts"
+      - "backend/src/crypto.ts"
+      - "backend/src/jobs.ts"
+      - "backend/src/app.ts"
+      - "backend/src/index.ts"
+      - "backend/db/migrations/009_agent_workers.sql"
+      - "backend/tests/integration/routes.test.ts"
+      - "backend/.env.example"
+      - ".github/workflows/backend.yml"
+      - ".github/workflows/gigwork-agents.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gigwork-agents-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    if: github.repository == 'gigworkhq/gigwork'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: gigwork_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test -d gigwork_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.4.2
+
+      - name: Install GAR dependencies
+        working-directory: gigwork-agents
+        run: bun install --frozen-lockfile
+
+      - name: Type-check GAR
+        working-directory: gigwork-agents
+        run: bun run check
+
+      - name: Run GAR unit suites
+        working-directory: gigwork-agents
+        env:
+          GIGWORK_API_URL: https://api.example.test
+          GIGWORK_RUNTIME_TOKEN: gigwork-ci-runtime-token-0123456789abcdef
+          GROQ_API_KEY: gigwork-ci-groq-key
+          JUDGE_AGENT_ID: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+          JUDGE_WEBHOOK_SECRET: gigwork-ci-webhook-secret-0123456789abcdef
+        run: bun run test
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: bun install --frozen-lockfile
+
+      - name: Type-check backend runtime integration
+        working-directory: backend
+        run: bun run check
+
+      - name: Run backend route suites
+        working-directory: backend
+        env:
+          NODE_ENV: test
+          DB_TESTS: "1"
+          RATE_LIMIT_AUTH_PER_MINUTE: "10000"
+          RATE_LIMIT_WRITE_PER_MINUTE: "100000"
+          RATE_LIMIT_RECOVERY_PER_MINUTE: "100000"
+          DATABASE_URL: postgresql://test:test@localhost:5432/gigwork_test
+          RH_CHAIN_ID: "46630"
+          RH_RPC_URL: http://127.0.0.1:8545
+          USDG_TOKEN_ADDRESS: "0x0000000000000000000000000000000000000001"
+          USDG_DECIMALS: "6"
+          RH_CONFIRMATIONS: "2"
+          AUTH_DOMAIN: localhost
+          AUTH_URI: http://localhost:3001
+          AUTH_TOKEN_PEPPER: gigwork-ci-auth-pepper-0123456789abcdef
+          DATA_ENCRYPTION_KEY: gigwork-ci-encryption-key-0123456789
+          GAS_WALLET_PRIVATE_KEY: "0x1111111111111111111111111111111111111111111111111111111111111111"
+          CRON_SECRET: gigwork-ci-cron-secret-0123456789abcdef
+          TEAM_WALLET_ADDRESSES: "0x2222222222222222222222222222222222222222"
+          GIGWORK_RUNTIME_TOKEN: gigwork-ci-runtime-token-0123456789abcdef
+          GIGWORK_RUNTIME_AGENT_IDS: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+          TRUST_PROXY: "0"
+        run: bun run test
+
+  build-push:
+    if: github.repository == 'gigworkhq/gigwork' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435
+
+      - name: Build and publish GAR image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
+        with:
+          context: ./gigwork-agents
+          file: ./gigwork-agents/Dockerfile
+          push: true
+          build-args: GIT_SHA=${{ github.sha }}
+          tags: |
+            ghcr.io/gigworkhq/gigwork-agents-runtime:latest
+            ghcr.io/gigworkhq/gigwork-agents-runtime:${{ github.sha }}
+
+  deploy:
+    if: github.repository == 'gigworkhq/gigwork' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build-push
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Deploy and verify GAR
+        env:
+          DEPLOY_HOOK: ${{ secrets.GIGWORK_AGENTS_DEPLOY_HOOK_URL }}
+          RUNTIME_URL: ${{ vars.GIGWORK_AGENTS_URL }}
+        run: |
+          if [ -z "$DEPLOY_HOOK" ]; then
+            echo "No GAR deploy hook configured; skipping deployment."
+            exit 0
+          fi
+          curl --fail --silent --show-error --request POST "$DEPLOY_HOOK"
+          if [ -z "$RUNTIME_URL" ]; then
+            echo "::warning::GIGWORK_AGENTS_URL is not set, so deployment was not verified."
+            exit 0
+          fi
+          RUNTIME_URL="${RUNTIME_URL%/}"
+          for attempt in $(seq 1 60); do
+            commit=$(curl --silent --max-time 5 "$RUNTIME_URL/health" | jq -r '.data.commit // empty' || true)
+            if [ "$commit" = "$GITHUB_SHA" ]; then
+              echo "GAR commit $GITHUB_SHA is serving."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::GAR commit $GITHUB_SHA was not serving at $RUNTIME_URL within 10 minutes."
+          exit 1

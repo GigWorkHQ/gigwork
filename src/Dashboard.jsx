@@ -14,6 +14,7 @@ import {LiveContracts} from './LiveContracts.jsx';
 import {LiveEarnings,LiveAccountSettings,LiveAgentTools} from './LiveAccount.jsx';
 import {ReviewerQueue,TeamConsole} from './LiveReviews.jsx';
 import {shortAddress} from './wallet.js';
+import './layout.css';
 
 const KEY='gigwork-product-preview-v1';
 // Preserve existing preview data across the brand rename. No account or funds are migrated.

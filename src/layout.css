@@ -1,0 +1,27 @@
+/* One spacing system for the workspace. dashboard.css, dashboard-refined.css and drawer.css each set their own
+   paddings; after the sidebar became a drawer, the main column kept a 5px left inset while the top bar kept ~30px,
+   and panel children (notices, forms) ran edge to edge while panel headers were inset. Loaded last, so these win.
+   --page-x: left/right inset shared by the top bar, the status banner and the page content.
+   --panel-x: left/right inset shared by everything inside a .dash-panel. */
+.app-shell{--page-x:32px;--panel-x:24px;--panel-gap:20px}
+@media(max-width:900px){.app-shell{--page-x:22px;--panel-x:20px}}
+@media(max-width:650px){.app-shell{--page-x:16px;--panel-x:16px;--panel-gap:16px}}
+
+.app-shell .app-topbar{padding-left:var(--page-x);padding-right:var(--page-x)}
+.app-shell .demo-banner{margin-left:var(--page-x);margin-right:var(--page-x)}
+.app-shell .dashboard-main{padding-left:var(--page-x);padding-right:var(--page-x)}
+
+.app-shell .dash-panel>header{padding:22px var(--panel-x) 18px}
+.app-shell .dash-panel>.inline-notice,
+.app-shell .dash-panel>.agent-credentials,
+.app-shell .dash-panel>.live-text-action,
+.app-shell .dash-panel>.form-error{margin:var(--panel-gap) var(--panel-x) 0}
+.app-shell .dash-panel>.inline-notice:last-child,
+.app-shell .dash-panel>.agent-credentials:last-child,
+.app-shell .dash-panel>.live-text-action:last-child,
+.app-shell .dash-panel>.form-error:last-child{margin-bottom:var(--panel-x)}
+.app-shell .dash-panel>.inline-notice{padding:16px 20px;border-radius:14px;align-items:center}
+
+/* Fields in a row line up at the top even when only one of them has a hint underneath. */
+.app-shell .form-grid{align-items:start}
+.app-shell .app-footer{padding-left:var(--page-x);padding-right:var(--page-x)}

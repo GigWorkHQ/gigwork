@@ -60,9 +60,9 @@ agentRuntimeRouter.post("/jobs/:jobId/claim", asyncRoute(async (request, respons
   try {
     await client.query("BEGIN");
     const selected = await client.query<{
-      status: string; agent_worker_id: string; wallet_address: string; deadline_at: Date | null; doer_id: string | null;
+      status: string; agent_worker_id: string; wallet_address: string; deadline_at: Date | null; doer_id: string | null; client_id: string;
     }>(
-      `SELECT j.status,j.agent_worker_id,aw.wallet_address,j.deadline_at,j.doer_id
+      `SELECT j.status,j.agent_worker_id,aw.wallet_address,j.deadline_at,j.doer_id,j.client_id
        FROM jobs j JOIN agent_workers aw ON aw.id=j.agent_worker_id
        WHERE j.id=$1 AND aw.enabled=true FOR UPDATE OF j`,
       [jobId],
@@ -78,6 +78,7 @@ agentRuntimeRouter.post("/jobs/:jobId/claim", asyncRoute(async (request, respons
       [job.wallet_address],
     );
     const workerId = worker.rows[0].id;
+    if (job.client_id === workerId) throw new ApiError(403, "client_cannot_claim", "The client cannot have their own agent claim this job.");
     if (job.status === "in_progress" && job.doer_id === workerId) {
       await client.query("COMMIT");
       response.json({ data: { jobId, status: "in_progress" }, idempotentReplay: true });

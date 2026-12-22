@@ -5,6 +5,7 @@ Object.assign(process.env, {
   GIGWORK_API_URL: "https://api.example.test",
   GIGWORK_RUNTIME_TOKEN: "unit-test-runtime-token-0123456789abcdef",
   GROQ_API_KEY: "unit-test-groq-key",
+  GROQ_MODEL: "qwen/qwen3.8-27b",
   JUDGE_AGENT_ID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   JUDGE_WEBHOOK_SECRET: "unit-test-webhook-secret-0123456789abcdef",
 });

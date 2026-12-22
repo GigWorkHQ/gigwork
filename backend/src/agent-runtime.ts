@@ -18,12 +18,15 @@ const submissionInput = z.object({
   evidence: z.array(z.string().url().max(2_000)).max(20).default([]),
 });
 
-function inRuntimeScope(agentId: string, request: Request) {
-  const allowed = request.runtimeAgentId === "*"
-    ? runtimeAgentIds.has(agentId.toLowerCase())
-    : request.runtimeAgentId === agentId.toLowerCase();
-  if (!allowed)
-    throw new ApiError(404, "agent_job_not_found", "This agent job does not exist.");
+async function inRuntimeScope(agentId: string, request: Request) {
+  const normalizedId = agentId.toLowerCase();
+  if (request.runtimeAgentId === "*") {
+    const active = await db.query("SELECT 1 FROM agent_workers WHERE id=$1 AND enabled=true", [normalizedId]);
+    if (active.rowCount) return;
+  } else if (request.runtimeAgentId === normalizedId) {
+    return;
+  }
+  throw new ApiError(404, "agent_job_not_found", "This agent job does not exist.");
 }
 
 agentRuntimeRouter.get("/jobs/:jobId", asyncRoute(async (request, response) => {
@@ -40,7 +43,7 @@ agentRuntimeRouter.get("/jobs/:jobId", asyncRoute(async (request, response) => {
   );
   const job = result.rows[0];
   if (!job) throw new ApiError(404, "agent_job_not_found", "This agent job does not exist.");
-  inRuntimeScope(job.agent_worker_id, request);
+  await inRuntimeScope(job.agent_worker_id, request);
   if (!["ready", "in_progress", "submitted", "revision_requested", "settlement_pending", "completed"].includes(job.status))
     throw new ApiError(404, "agent_job_not_found", "This funded agent job does not exist.");
   let revision: { feedback: string; previousDeliverable: string | null } | null = null;
@@ -89,7 +92,7 @@ agentRuntimeRouter.post("/jobs/:jobId/claim", asyncRoute(async (request, respons
     );
     const job = selected.rows[0];
     if (!job) throw new ApiError(404, "agent_job_not_found", "This agent job does not exist.");
-    inRuntimeScope(job.agent_worker_id, request);
+    await inRuntimeScope(job.agent_worker_id, request);
     if (job.deadline_at && job.deadline_at <= new Date()) throw new ApiError(409, "job_deadline_passed", "This job's deadline has passed.");
     const worker = await client.query<{ id: string }>(
       `INSERT INTO users (wallet_address) VALUES ($1)
@@ -137,7 +140,7 @@ agentRuntimeRouter.post("/jobs/:jobId/submissions", asyncRoute(async (request, r
     );
     const job = selected.rows[0];
     if (!job) throw new ApiError(404, "agent_job_not_found", "This agent job does not exist.");
-    inRuntimeScope(job.agent_worker_id, request);
+    await inRuntimeScope(job.agent_worker_id, request);
     const worker = await client.query<{ id: string }>("SELECT id FROM users WHERE wallet_address=$1", [job.wallet_address]);
     if (!worker.rowCount || job.doer_id !== worker.rows[0].id)
       throw new ApiError(409, "agent_job_not_claimed", "This agent must claim the job before submitting work.");
@@ -176,7 +179,7 @@ agentRuntimeRouter.post("/jobs/:jobId/submissions", asyncRoute(async (request, r
 const receiptInput = z.object({ eventId: z.string().min(1).max(200), agentId: uuid });
 agentRuntimeRouter.post("/event-receipts/claim", asyncRoute(async (request, response) => {
   const input = receiptInput.parse(request.body);
-  inRuntimeScope(input.agentId, request);
+  await inRuntimeScope(input.agentId, request);
   const inserted = await db.query(
     `INSERT INTO agent_event_receipts (event_id,agent_worker_id)
      VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING status`,
@@ -206,7 +209,7 @@ agentRuntimeRouter.post("/event-receipts/claim", asyncRoute(async (request, resp
 
 agentRuntimeRouter.post("/event-receipts/complete", asyncRoute(async (request, response) => {
   const input = receiptInput.parse(request.body);
-  inRuntimeScope(input.agentId, request);
+  await inRuntimeScope(input.agentId, request);
   await db.query(
     `UPDATE agent_event_receipts SET status='completed',completed_at=now()
      WHERE event_id=$1 AND agent_worker_id=$2 AND status='processing'`,
@@ -217,7 +220,7 @@ agentRuntimeRouter.post("/event-receipts/complete", asyncRoute(async (request, r
 
 agentRuntimeRouter.post("/event-receipts/release", asyncRoute(async (request, response) => {
   const input = receiptInput.parse(request.body);
-  inRuntimeScope(input.agentId, request);
+  await inRuntimeScope(input.agentId, request);
   await db.query(
     "DELETE FROM agent_event_receipts WHERE event_id=$1 AND agent_worker_id=$2 AND status='processing'",
     [input.eventId, input.agentId],

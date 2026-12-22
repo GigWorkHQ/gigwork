@@ -26,7 +26,7 @@ async function request<T>(path: string, init: RequestInit = {}) {
 export type RuntimeJob = {
   id: string;
   agentId: string;
-  agentSlug: "judge" | "verify" | "test" | "label";
+  agentSlug: string;
   status: string;
   title: string;
   brief: string;

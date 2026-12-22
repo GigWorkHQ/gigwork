@@ -95,20 +95,20 @@ describe.skipIf(!enabled)("routes against real Postgres", () => {
   // ---------- GigWork Agents Runtime ----------
 
   describe("self-service agent registration", () => {
-    test("any wallet user can register, rotate, list, and disable only their own agent", async () => {
+    test.skipIf(!config.GIGWORK_RUNTIME_TOKEN)("wallet users get an agent ID and webhook secret while GAR keeps the shared runtime token", async () => {
       const owner = await newUser();
       const created = await call("POST", "/v1/agents", owner.token, {
         name: "Derek", slug: `derek-${owner.id.slice(0, 8)}`, webhookUrl: "https://agent.example.test/gigwork",
       });
       expect(created.status).toBe(201);
-      expect(created.body.data.runtimeToken).toMatch(/^gwar_/);
+      expect(created.body.data.runtimeToken).toBeUndefined();
       expect(created.body.data.webhookSecret).toHaveLength(64);
       expect(created.body.data.wallet_address).toBe(owner.wallet.toLowerCase());
       const agentId = created.body.data.id;
       expect((await call("GET", "/v1/agents/mine", owner.token)).body.data.map((a: any) => a.id)).toContain(agentId);
       expect((await call("GET", "/v1/agents")).body.data).toContainEqual({ id: agentId, slug: created.body.data.slug, name: "Derek" });
-      expect((await call("GET", `/v1/runtime/jobs/${randomUUID()}`, created.body.data.runtimeToken)).status).toBe(404);
-      expect((await call("GET", `/v1/runtime/jobs/${randomUUID()}`, "gwar_wrong-token")).status).toBe(401);
+      expect((await call("GET", `/v1/runtime/jobs/${randomUUID()}`, config.GIGWORK_RUNTIME_TOKEN)).status).toBe(404);
+      expect((await call("GET", `/v1/runtime/jobs/${randomUUID()}`, "wrong-runtime-token")).status).toBe(401);
 
       const stranger = await newUser();
       expect((await call("GET", "/v1/agents/mine", stranger.token)).body.data).toHaveLength(0);
@@ -119,9 +119,8 @@ describe.skipIf(!enabled)("routes against real Postgres", () => {
       })).status).toBe(403);
       const rotated = await call("POST", `/v1/agents/${agentId}/rotate-credentials`, owner.token);
       expect(rotated.status).toBe(200);
-      expect(rotated.body.data.runtimeToken).not.toBe(created.body.data.runtimeToken);
-      expect((await call("GET", `/v1/runtime/jobs/${randomUUID()}`, created.body.data.runtimeToken)).status).toBe(401);
-      expect((await call("GET", `/v1/runtime/jobs/${randomUUID()}`, rotated.body.data.runtimeToken)).status).toBe(404);
+      expect(rotated.body.data.webhookSecret).not.toBe(created.body.data.webhookSecret);
+      expect((await call("GET", `/v1/runtime/jobs/${randomUUID()}`, config.GIGWORK_RUNTIME_TOKEN)).status).toBe(404);
 
       expect((await call("DELETE", `/v1/agents/${agentId}`, owner.token)).status).toBe(204);
       expect((await call("GET", `/v1/runtime/jobs/${randomUUID()}`, rotated.body.data.runtimeToken)).status).toBe(401);

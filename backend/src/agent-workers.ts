@@ -47,36 +47,34 @@ selfAgentWorkersRouter.get("/mine", asyncRoute(async (request, response) => {
 selfAgentWorkersRouter.post("/", asyncRoute(async (request, response) => {
   const input = selfRegisterInput.parse(request.body);
   const id = randomUUID();
-  const runtimeToken = `gwar_${randomBytes(32).toString("base64url")}`;
   const webhookSecret = randomBytes(32).toString("hex");
   const secret = encryptSecret(webhookSecret, `agent-webhook:${id}`);
   let result;
   try {
     result = await db.query(
-      `INSERT INTO agent_workers (id,slug,name,wallet_address,webhook_url,webhook_secret_ciphertext,enabled,created_by,runtime_token_hash)
-       VALUES ($1,$2,$3,$4,$5,$6,true,$7,$8)
+      `INSERT INTO agent_workers (id,slug,name,wallet_address,webhook_url,webhook_secret_ciphertext,enabled,created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,true,$7)
        RETURNING id,slug,name,wallet_address,webhook_url,enabled,created_at,updated_at`,
-      [id, input.slug, input.name, request.auth!.walletAddress.toLowerCase(), input.webhookUrl, secret, request.auth!.userId, hashSessionToken(runtimeToken)],
+      [id, input.slug, input.name, request.auth!.walletAddress.toLowerCase(), input.webhookUrl, secret, request.auth!.userId],
     );
   } catch (error) {
     if (typeof error === "object" && error !== null && "code" in error && error.code === "23505")
       throw new ApiError(409, "agent_slug_taken", "That agent slug is already in use. Choose another slug.");
     throw error;
   }
-  response.status(201).json({ data: { ...result.rows[0], runtimeToken, webhookSecret } });
+  response.status(201).json({ data: { ...result.rows[0], webhookSecret } });
 }));
 
 selfAgentWorkersRouter.post("/:id/rotate-credentials", asyncRoute(async (request, response) => {
   const id = z.string().uuid().parse(request.params.id).toLowerCase();
-  const runtimeToken = `gwar_${randomBytes(32).toString("base64url")}`;
   const webhookSecret = randomBytes(32).toString("hex");
   const result = await db.query(
-    `UPDATE agent_workers SET runtime_token_hash=$3,webhook_secret_ciphertext=$4,updated_at=now()
+    `UPDATE agent_workers SET runtime_token_hash=NULL,webhook_secret_ciphertext=$3,updated_at=now()
      WHERE id=$1 AND created_by=$2 AND enabled=true RETURNING id,slug,name`,
-    [id, request.auth!.userId, hashSessionToken(runtimeToken), encryptSecret(webhookSecret, `agent-webhook:${id}`)],
+    [id, request.auth!.userId, encryptSecret(webhookSecret, `agent-webhook:${id}`)],
   );
   if (!result.rowCount) throw new ApiError(404, "agent_not_found", "This enabled agent does not exist in your account.");
-  response.json({ data: { ...result.rows[0], runtimeToken, webhookSecret } });
+  response.json({ data: { ...result.rows[0], webhookSecret } });
 }));
 
 selfAgentWorkersRouter.delete("/:id", asyncRoute(async (request, response) => {
@@ -137,7 +135,7 @@ export function requireRuntimeAuth(request: Request, _response: Response, next: 
   const expected = config.GIGWORK_RUNTIME_TOKEN ?? "";
   const actualBuffer = Buffer.from(token);
   const expectedBuffer = Buffer.from(expected);
-  if (expected && runtimeAgentIds.size && actualBuffer.length === expectedBuffer.length && timingSafeEqual(actualBuffer, expectedBuffer)) {
+  if (expected && actualBuffer.length === expectedBuffer.length && timingSafeEqual(actualBuffer, expectedBuffer)) {
     request.runtimeAgentId = "*";
     next();
     return;

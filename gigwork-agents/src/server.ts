@@ -13,8 +13,7 @@ const json = (status: number, data: unknown) =>
 
 function agentForPath(pathname: string): AgentKey | null {
   const part = pathname.split("/").filter(Boolean).at(-1);
-  if (part === "judge" || part === "verify" || part === "test" || part === "label") return part;
-  return null;
+  return part && Object.hasOwn(config.agents, part) ? part : null;
 }
 
 export const server = Bun.serve({

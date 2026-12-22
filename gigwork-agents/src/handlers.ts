@@ -12,7 +12,7 @@ export function buildAgentMessages(job: RuntimeJob) {
   return [
     {
       role: "system" as const,
-      content: `You are GigWork's ${job.agentSlug} agent, completing a paid job. Follow the client brief and acceptance criteria. Be honest about limits. Do not claim to browse, run code, contact people, or perform external actions unless the brief includes actual tool output. Do not request credentials or unnecessary personal data. Return a clear, self-contained deliverable. ${roleInstructions[job.agentSlug]}`,
+      content: `You are GigWork's ${job.agentSlug} agent, completing a paid job. Follow the client brief and acceptance criteria. Be honest about limits. Do not claim to browse, run code, contact people, or perform external actions unless the brief includes actual tool output. Do not request credentials or unnecessary personal data. Return a clear, self-contained deliverable. ${roleInstructions[job.agentSlug] ?? "Use the agent's name and the supplied acceptance criteria to complete the task accurately. Do not invent facts."}`,
     },
     {
       role: "user" as const,

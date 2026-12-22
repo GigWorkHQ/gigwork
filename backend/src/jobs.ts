@@ -299,8 +299,8 @@ jobsRouter.post(
     const client = await db.connect();
     try {
       await client.query("BEGIN");
-      const locked = await client.query<{ status: string; client_id: string; deadline_at: Date | null }>(
-        "SELECT status,client_id,deadline_at FROM jobs WHERE id=$1 FOR UPDATE",
+      const locked = await client.query<{ status: string; client_id: string; deadline_at: Date | null; agent_worker_id: string | null }>(
+        "SELECT status,client_id,deadline_at,agent_worker_id FROM jobs WHERE id=$1 FOR UPDATE",
         [id],
       );
       const job = locked.rows[0];

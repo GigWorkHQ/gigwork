@@ -171,6 +171,12 @@ describe.skipIf(!enabled)("routes against real Postgres", () => {
       );
       expect(pendingEvent.rows[0].count).toBe("1");
 
+      // A person who learns the job ID cannot take it from the agent through the human claim route.
+      const outsider = await newUser();
+      const humanClaim = await call("POST", `/v1/jobs/${created.body.data.id}/claim`, outsider.token);
+      expect(humanClaim.status).toBe(403);
+      expect(humanClaim.body.error.code).toBe("agent_job");
+
       const job = await call("GET", `/v1/runtime/jobs/${created.body.data.id}`, runtimeToken);
       expect(job.status).toBe(200);
       expect(job.body.data.brief).toContain("Compare the two summaries");

@@ -25,6 +25,12 @@ describe("job lifecycle authorization and state rules", () => {
     expectApiError(() => assertClaimable({ ...ready, deadline_at: new Date("2020-01-01") }, "worker"), 409, "job_deadline_passed");
   });
 
+  test("a job assigned to an AI agent cannot be claimed by a person", () => {
+    const ready = { client_id: "client", status: "ready", deadline_at: null };
+    expect(() => assertClaimable({ ...ready, agent_worker_id: null }, "worker")).not.toThrow();
+    expectApiError(() => assertClaimable({ ...ready, agent_worker_id: "agent-1" }, "worker"), 403, "agent_job");
+  });
+
   test("submissions require the assigned doer and a writable job state", () => {
     for (const status of ["in_progress", "revision_requested"])
       expect(() => assertCanSubmit({ doer_id: "worker", status }, "worker")).not.toThrow();

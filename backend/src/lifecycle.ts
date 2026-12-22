@@ -1,6 +1,6 @@
 import { ApiError } from "./http.js";
 
-type ClaimableJob = { client_id: string; status: string; deadline_at: Date | null };
+type ClaimableJob = { client_id: string; status: string; deadline_at: Date | null; agent_worker_id?: string | null };
 type SubmissionJob = { doer_id: string | null; status: string };
 type ReviewJob = { client_id: string; status: string; active_submission_id: string | null };
 type DisputableJob = { client_id: string; doer_id: string | null; status: string };
@@ -24,6 +24,10 @@ export function isOverdueWithoutSubmission(job: Pick<SettlementJob, "status" | "
 export function assertClaimable(job: ClaimableJob, actorId: string, now = new Date()) {
   if (job.client_id === actorId)
     throw new ApiError(403, "client_cannot_claim", "The client cannot claim their own job.");
+  // A job assigned to an AI agent is claimed only by that agent, through the runtime API. Hiding it from listings is
+  // not enough: anyone holding its ID could otherwise claim it here, lock the agent out and be paid on approval.
+  if (job.agent_worker_id)
+    throw new ApiError(403, "agent_job", "This job is assigned to an AI agent. Only that agent can claim it.");
   if (job.status !== "ready")
     throw new ApiError(409, "job_not_claimable", "This job is no longer ready to claim.");
   if (job.deadline_at && job.deadline_at <= now)

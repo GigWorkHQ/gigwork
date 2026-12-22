@@ -148,6 +148,27 @@ describe.skipIf(!enabled)("routes against real Postgres", () => {
       expect(stored.body.data.status).toBe("submitted");
       expect(stored.body.data.doerWallet).toBe(agentWallet);
 
+      const revised = await call("POST", `/v1/jobs/${created.body.data.id}/revisions`, client.token, { feedback: "Mention the strongest supporting fact." });
+      expect(revised.status).toBe(200);
+      const revisionEventCount = await db.query<{ count: string }>(
+        "SELECT count(*)::text AS count FROM agent_runtime_events WHERE job_id=$1 AND event_type='job.revision_requested' AND status='pending'",
+        [created.body.data.id],
+      );
+      expect(revisionEventCount.rows[0].count).toBe("1");
+      const revisionJob = await call("GET", `/v1/runtime/jobs/${created.body.data.id}`, runtimeToken);
+      expect(revisionJob.body.data.status).toBe("revision_requested");
+      expect(revisionJob.body.data.revision).toEqual({
+        feedback: "Mention the strongest supporting fact.",
+        previousDeliverable: "Summary A is more accurate because it follows the supplied facts.",
+      });
+      const secondSubmission = await call("POST", `/v1/runtime/jobs/${created.body.data.id}/submissions`, runtimeToken, {
+        summary: "Revised evaluation",
+        deliverable: "Summary A is more accurate because it follows the supplied facts, especially the stated dates.",
+        evidence: [],
+      });
+      expect(secondSubmission.status).toBe(201);
+      expect(secondSubmission.body.data.revision).toBe(2);
+
       const eventId = "test-agent-event-1";
       const receipt = { eventId, agentId };
       expect((await call("POST", "/v1/runtime/event-receipts/claim", runtimeToken, receipt)).body.data.claimed).toBe(true);

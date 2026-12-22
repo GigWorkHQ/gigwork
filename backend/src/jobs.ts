@@ -405,8 +405,8 @@ jobsRouter.post(
     const client = await db.connect();
     try {
       await client.query("BEGIN");
-      const selected = await client.query<{ client_id: string; status: string; active_submission_id: string | null }>(
-        "SELECT client_id,status,active_submission_id FROM jobs WHERE id=$1 FOR UPDATE",
+      const selected = await client.query<{ client_id: string; status: string; active_submission_id: string | null; agent_worker_id: string | null }>(
+        "SELECT client_id,status,active_submission_id,agent_worker_id FROM jobs WHERE id=$1 FOR UPDATE",
         [id],
       );
       const job = selected.rows[0];
@@ -424,6 +424,12 @@ jobsRouter.post(
       );
       await client.query("UPDATE jobs SET status='revision_requested',revision_count=revision_count+1,updated_at=now() WHERE id=$1", [id]);
       await appendEvent(client, id, request.auth!.userId, "job.revision_requested", { submissionId: job.active_submission_id, revision: revisionNumber });
+      if (job.agent_worker_id) {
+        await client.query(
+          "INSERT INTO agent_runtime_events (agent_worker_id,job_id,event_type,payload) VALUES ($1,$2,'job.revision_requested',$3)",
+          [job.agent_worker_id, id, JSON.stringify({ type: "job.revision_requested", jobId: id, agentId: job.agent_worker_id })],
+        );
+      }
       await client.query("COMMIT");
       response.json({ data: { jobId: id, status: "revision_requested" } });
     } catch (error) {

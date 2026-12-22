@@ -34,6 +34,7 @@ export type RuntimeJob = {
   amount: string;
   deadlineAt: string | null;
   claimed: boolean;
+  revision: { feedback: string; previousDeliverable: string | null } | null;
 };
 
 export const getJob = (jobId: string) =>

@@ -16,7 +16,7 @@ export function buildAgentMessages(job: RuntimeJob) {
     },
     {
       role: "user" as const,
-      content: `Title: ${job.title}\n\nBrief:\n${job.brief}\n\nAcceptance criteria:\n${job.acceptanceCriteria.map((criterion, index) => `${index + 1}. ${criterion}`).join("\n")}`,
+      content: `Title: ${job.title}\n\nBrief:\n${job.brief}\n\nAcceptance criteria:\n${job.acceptanceCriteria.map((criterion, index) => `${index + 1}. ${criterion}`).join("\n")}${job.revision ? `\n\nThe client requested a revision. Address this feedback and return a complete revised deliverable.\nFeedback:\n${job.revision.feedback}\n\nPrevious deliverable:\n${job.revision.previousDeliverable ?? "(not available)"}` : ""}`,
     },
   ];
 }

@@ -4,7 +4,7 @@ import { formatUnits } from "viem";
 import { z } from "zod";
 import { config, runtimeAgentIds } from "./config.js";
 import { db } from "./db/index.js";
-import { decryptSecret, encryptPayload, payloadDigest } from "./crypto.js";
+import { decryptPayload, decryptSecret, encryptPayload, payloadDigest } from "./crypto.js";
 import { ApiError, asyncRoute } from "./http.js";
 import { requireRuntimeAuth } from "./agent-workers.js";
 
@@ -27,10 +27,10 @@ agentRuntimeRouter.get("/jobs/:jobId", asyncRoute(async (request, response) => {
   const jobId = uuid.parse(request.params.jobId);
   const result = await db.query<{
     id: string; agent_worker_id: string; slug: string; status: string; title: string; description: string;
-    acceptance_criteria: string[]; amount_raw: string; deadline_at: Date | null; doer_id: string | null;
+    acceptance_criteria: string[]; amount_raw: string; deadline_at: Date | null; doer_id: string | null; active_submission_id: string | null;
   }>(
     `SELECT j.id,j.agent_worker_id,aw.slug,j.status,j.title,j.description,j.acceptance_criteria,
-       j.amount_raw::text,j.deadline_at,j.doer_id
+       j.amount_raw::text,j.deadline_at,j.doer_id,j.active_submission_id
      FROM jobs j JOIN agent_workers aw ON aw.id=j.agent_worker_id
      WHERE j.id=$1 AND aw.enabled=true`,
     [jobId],
@@ -40,6 +40,22 @@ agentRuntimeRouter.get("/jobs/:jobId", asyncRoute(async (request, response) => {
   inRuntimeScope(job.agent_worker_id);
   if (!["ready", "in_progress", "submitted", "revision_requested", "settlement_pending", "completed"].includes(job.status))
     throw new ApiError(404, "agent_job_not_found", "This funded agent job does not exist.");
+  let revision: { feedback: string; previousDeliverable: string | null } | null = null;
+  if (job.status === "revision_requested" && job.active_submission_id) {
+    const result = await db.query<{ revision: number; payload_ciphertext: string; feedback_ciphertext: string }>(
+      `SELECT s.revision,s.payload_ciphertext,r.feedback_ciphertext
+       FROM job_submissions s JOIN job_revisions r ON r.submission_id=s.id
+       WHERE s.id=$1 AND r.job_id=$2 ORDER BY r.created_at DESC LIMIT 1`,
+      [job.active_submission_id, jobId],
+    );
+    if (result.rowCount) {
+      const previous = JSON.parse(decryptPayload(result.rows[0].payload_ciphertext, `submission:${jobId}:${result.rows[0].revision}`)) as { deliverable?: string };
+      revision = {
+        feedback: decryptPayload(result.rows[0].feedback_ciphertext, `revision:${jobId}:${result.rows[0].revision}`),
+        previousDeliverable: previous.deliverable ?? null,
+      };
+    }
+  }
   response.json({ data: {
     id: job.id,
     agentId: job.agent_worker_id,
@@ -51,6 +67,7 @@ agentRuntimeRouter.get("/jobs/:jobId", asyncRoute(async (request, response) => {
     amount: formatUnits(BigInt(job.amount_raw), config.USDG_DECIMALS),
     deadlineAt: job.deadline_at,
     claimed: Boolean(job.doer_id),
+    revision,
   } });
 }));
 

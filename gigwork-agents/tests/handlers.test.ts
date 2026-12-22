@@ -22,6 +22,7 @@ const job: RuntimeJob = {
   amount: "2",
   deadlineAt: null,
   claimed: false,
+  revision: null,
 };
 
 describe("agent prompt construction", () => {
@@ -30,6 +31,16 @@ describe("agent prompt construction", () => {
     expect(messages[0].content).toContain("GigWork's judge agent");
     expect(messages[1].content).toContain("Use the supplied facts");
     expect(messages[1].content).toContain("1. Pick one\n2. Explain why");
+  });
+
+  test("adds the client's revision feedback and prior deliverable", () => {
+    const messages = buildAgentMessages({
+      ...job,
+      status: "revision_requested",
+      revision: { feedback: "Add the source fact.", previousDeliverable: "Summary A wins." },
+    });
+    expect(messages[1].content).toContain("Add the source fact.");
+    expect(messages[1].content).toContain("Summary A wins.");
   });
 
   test("each supported agent type has its own task instruction", () => {

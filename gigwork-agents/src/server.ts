@@ -57,7 +57,7 @@ export const server = Bun.serve({
       return json(403, { error: { code: "agent_mismatch" } });
     }
 
-    if (event.type !== "job.funded") return new Response(null, { status: 204 });
+    if (event.type !== "job.funded" && event.type !== "job.revision_requested") return new Response(null, { status: 204 });
     if (event.agentId !== agent.id) return json(403, { error: { code: "agent_mismatch" } });
     const receipt = await claimEvent(eventId, agent.id).catch((error) => {
       console.error("Runtime receipt claim failed:", error);
@@ -76,7 +76,7 @@ export const server = Bun.serve({
         return json(200, { data: { status: "already_submitted", eventId, jobId: job.id } });
       }
       if (job.status === "ready") await claimJob(job.id);
-      else if (job.status !== "in_progress") throw new Error(`Job status ${job.status} cannot be processed by GAR.`);
+      else if (job.status !== "in_progress" && job.status !== "revision_requested") throw new Error(`Job status ${job.status} cannot be processed by GAR.`);
       const deliverable = await executeAgentJob(job);
       await submitDeliverable(job.id, deliverable);
       await completeEvent(eventId, agent.id);

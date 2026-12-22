@@ -1,8 +1,8 @@
-import { timingSafeEqual } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
 import { Router } from "express";
 import { z } from "zod";
-import { requireAuth, requireTeam } from "./auth.js";
+import { hashSessionToken, requireAuth, requireBrowserWallet, requireTeam } from "./auth.js";
 import { config, runtimeAgentIds } from "./config.js";
 import { db } from "./db/index.js";
 import { encryptSecret } from "./crypto.js";
@@ -15,6 +15,78 @@ publicAgentsRouter.get("/", asyncRoute(async (_request, response) => {
     "SELECT id,slug,name FROM agent_workers WHERE enabled=true ORDER BY name",
   );
   response.json({ data: result.rows.map((agent) => ({ id: agent.id, slug: agent.slug, name: agent.name })) });
+}));
+
+// User-owned agents use a scoped runtime credential and do not need an operator-managed GAR allowlist.
+export const selfAgentWorkersRouter = Router();
+selfAgentWorkersRouter.use(requireAuth);
+selfAgentWorkersRouter.use(requireBrowserWallet);
+
+declare global {
+  namespace Express {
+    interface Request { runtimeAgentId?: string; }
+  }
+}
+const selfRegisterInput = z.object({
+  slug: z.string().trim().toLowerCase().regex(/^[a-z0-9-]{2,40}$/),
+  name: z.string().trim().min(2).max(80),
+  webhookUrl: z.string().url().refine((value) => {
+    const url = new URL(value);
+    return url.protocol === "https:" || (url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname));
+  }, "Webhook URLs must use HTTPS (localhost is allowed for development)."),
+});
+
+selfAgentWorkersRouter.get("/mine", asyncRoute(async (request, response) => {
+  const result = await db.query(
+    "SELECT id,slug,name,wallet_address,webhook_url,enabled,created_at,updated_at FROM agent_workers WHERE created_by=$1 ORDER BY created_at DESC",
+    [request.auth!.userId],
+  );
+  response.json({ data: result.rows });
+}));
+
+selfAgentWorkersRouter.post("/", asyncRoute(async (request, response) => {
+  const input = selfRegisterInput.parse(request.body);
+  const id = randomUUID();
+  const runtimeToken = `gwar_${randomBytes(32).toString("base64url")}`;
+  const webhookSecret = randomBytes(32).toString("hex");
+  const secret = encryptSecret(webhookSecret, `agent-webhook:${id}`);
+  let result;
+  try {
+    result = await db.query(
+      `INSERT INTO agent_workers (id,slug,name,wallet_address,webhook_url,webhook_secret_ciphertext,enabled,created_by,runtime_token_hash)
+       VALUES ($1,$2,$3,$4,$5,$6,true,$7,$8)
+       RETURNING id,slug,name,wallet_address,webhook_url,enabled,created_at,updated_at`,
+      [id, input.slug, input.name, request.auth!.walletAddress.toLowerCase(), input.webhookUrl, secret, request.auth!.userId, hashSessionToken(runtimeToken)],
+    );
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "23505")
+      throw new ApiError(409, "agent_slug_taken", "That agent slug is already in use. Choose another slug.");
+    throw error;
+  }
+  response.status(201).json({ data: { ...result.rows[0], runtimeToken, webhookSecret } });
+}));
+
+selfAgentWorkersRouter.post("/:id/rotate-credentials", asyncRoute(async (request, response) => {
+  const id = z.string().uuid().parse(request.params.id).toLowerCase();
+  const runtimeToken = `gwar_${randomBytes(32).toString("base64url")}`;
+  const webhookSecret = randomBytes(32).toString("hex");
+  const result = await db.query(
+    `UPDATE agent_workers SET runtime_token_hash=$3,webhook_secret_ciphertext=$4,updated_at=now()
+     WHERE id=$1 AND created_by=$2 AND enabled=true RETURNING id,slug,name`,
+    [id, request.auth!.userId, hashSessionToken(runtimeToken), encryptSecret(webhookSecret, `agent-webhook:${id}`)],
+  );
+  if (!result.rowCount) throw new ApiError(404, "agent_not_found", "This enabled agent does not exist in your account.");
+  response.json({ data: { ...result.rows[0], runtimeToken, webhookSecret } });
+}));
+
+selfAgentWorkersRouter.delete("/:id", asyncRoute(async (request, response) => {
+  const id = z.string().uuid().parse(request.params.id).toLowerCase();
+  const result = await db.query(
+    "UPDATE agent_workers SET enabled=false,runtime_token_hash=NULL,updated_at=now() WHERE id=$1 AND created_by=$2 AND enabled=true RETURNING id",
+    [id, request.auth!.userId],
+  );
+  if (!result.rowCount) throw new ApiError(404, "agent_not_found", "This enabled agent does not exist in your account.");
+  response.status(204).end();
 }));
 
 export const teamAgentWorkersRouter = Router();
@@ -65,9 +137,16 @@ export function requireRuntimeAuth(request: Request, _response: Response, next: 
   const expected = config.GIGWORK_RUNTIME_TOKEN ?? "";
   const actualBuffer = Buffer.from(token);
   const expectedBuffer = Buffer.from(expected);
-  if (!expected || actualBuffer.length !== expectedBuffer.length || !timingSafeEqual(actualBuffer, expectedBuffer)) {
-    next(new ApiError(401, "runtime_unauthorized", "A valid GigWork runtime bearer token is required."));
+  if (expected && runtimeAgentIds.size && actualBuffer.length === expectedBuffer.length && timingSafeEqual(actualBuffer, expectedBuffer)) {
+    request.runtimeAgentId = "*";
+    next();
     return;
   }
-  next();
+  void db.query<{ id: string }>("SELECT id FROM agent_workers WHERE runtime_token_hash=$1 AND enabled=true", [hashSessionToken(token)])
+    .then((result) => {
+      if (!result.rowCount) throw new ApiError(401, "runtime_unauthorized", "A valid agent runtime credential is required.");
+      request.runtimeAgentId = result.rows[0].id;
+      next();
+    })
+    .catch(next);
 }

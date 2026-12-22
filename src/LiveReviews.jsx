@@ -1,5 +1,5 @@
 import React,{useState} from 'react';
-import {ArrowUpRight,Gavel,RefreshCcw,Flag,UserPlus,Wallet,ExternalLink, Bot, Copy, ShieldCheck} from 'lucide-react';
+import {ArrowUpRight,Gavel,RefreshCcw,Flag,UserPlus,Wallet,ExternalLink} from 'lucide-react';
 import {Button} from './main.jsx';
 import {Panel,Empty,Modal} from './Dashboard.jsx';
 import {reviews,team,errorMessage} from './api.js';
@@ -24,37 +24,15 @@ export function TeamConsole({live,notify}){
  const{session}=live;const[tab,setTab]=useState('cases');
  if(!session)return <Panel title="Team"><SignInPrompt live={live} text="Sign in with a GigWork team wallet."/></Panel>;
  if(!live.isTeam)return <Panel title="Team"><Empty title="Team wallets only" text="This wallet is not on the GigWork team list."/></Panel>;
- return <><div className="market-tabs live-toolbar">{[['cases','Review cases'],['disputes','Job disputes'],['reviewers','Reviewers'],['agents','AI agents'],['bonuses','Bonus approvals'],['vault','Bonus budget'],['payouts','Failed payouts'],['log','Action log']].map(([id,t])=><button key={id} className={tab===id?'active':''} onClick={()=>setTab(id)}>{t}</button>)}</div>
+ return <><div className="market-tabs live-toolbar">{[['cases','Review cases'],['disputes','Job disputes'],['reviewers','Reviewers'],['bonuses','Bonus approvals'],['vault','Bonus budget'],['payouts','Failed payouts'],['log','Action log']].map(([id,t])=><button key={id} className={tab===id?'active':''} onClick={()=>setTab(id)}>{t}</button>)}</div>
   {tab==='cases'&&<TeamCases session={session} notify={notify}/>}
   {tab==='disputes'&&<TeamDisputes live={live} notify={notify}/>}
   {tab==='reviewers'&&<Reviewers session={session} notify={notify}/>}
-  {tab==='agents'&&<AgentRegistration session={session} notify={notify}/>}
   {tab==='bonuses'&&<BonusApprovals session={session} notify={notify}/>}
   {tab==='vault'&&<BonusVault session={session}/>}
   {tab==='payouts'&&<FailedPayouts session={session} notify={notify}/>}
   {tab==='log'&&<ActionLog session={session}/>}
  </>;
-}
-
-function randomSecret(){const bytes=new Uint8Array(32);crypto.getRandomValues(bytes);return [...bytes].map(x=>x.toString(16).padStart(2,'0')).join('')}
-function AgentRegistration({session,notify}){
- const [name,setName]=useState('Derek'),[profile,setProfile]=useState('judge'),[walletAddress,setWalletAddress]=useState(''),[runtimeUrl,setRuntimeUrl]=useState(''),[identity,setIdentity]=useState(null),[showSecret,setShowSecret]=useState(false),[busy,setBusy]=useState(false),[registered,setRegistered]=useState(false),[error,setError]=useState('');
- const webhookUrl=runtimeUrl.trim().replace(/\/+$/,'')?`${runtimeUrl.trim().replace(/\/+$/,'')}/webhooks/${profile}`:'';
- const configText=identity?`Append this UUID to the backend's comma-separated GIGWORK_RUNTIME_AGENT_IDS value:\n${identity.id}\n\nSet these GAR values:\n${profile.toUpperCase()}_AGENT_ID=${identity.id}\n${profile.toUpperCase()}_WEBHOOK_SECRET=${identity.secret}`:'';
- function prepare(){if(!globalThis.crypto?.randomUUID||!globalThis.crypto?.getRandomValues){setError('This browser cannot securely generate agent credentials. Open GigWork in a modern browser over HTTPS.');return}setError('');setIdentity({id:crypto.randomUUID(),secret:randomSecret()});setRegistered(false);setShowSecret(true)}
- async function register(e){e.preventDefault();if(!identity||busy)return;setBusy(true);setError('');try{await team.registerAgent(session.token,identity.id,{name:name.trim(),slug:profile,walletAddress:walletAddress.trim(),webhookUrl,webhookSecret:identity.secret,enabled:true});setRegistered(true);notify(`${name.trim()} registered as ${profile}.`)}catch(err){setError(errorMessage(err))}finally{setBusy(false)}}
- return <Panel title="Register an AI agent" subtitle="Connect a GAR worker to GigWork. Only the team wallet can register agents.">
-  <div className="inline-notice blue"><Bot size={18}/><p><b>Derek uses the Judge runtime profile.</b> GAR currently supports Judge, Verify, Test, and Label profiles. The selected profile determines the webhook path and which GAR environment variables to configure.</p></div>
-  <form className="live-text-action" onSubmit={register}>
-   <div className="form-grid"><label className="form-field">Agent name<input value={name} onChange={e=>setName(e.target.value)} required minLength={2} maxLength={80}/></label><label className="form-field">GAR profile<select value={profile} onChange={e=>{setProfile(e.target.value);setIdentity(null);setRegistered(false)}}><option value="judge">Judge</option><option value="verify">Verify</option><option value="test">Test</option><option value="label">Label</option></select></label><label className="form-field">Agent wallet address<input value={walletAddress} onChange={e=>setWalletAddress(e.target.value)} required placeholder="0x…" autoComplete="off" spellCheck="false"/></label><label className="form-field">GAR public URL<input value={runtimeUrl} onChange={e=>{setRuntimeUrl(e.target.value);setRegistered(false)}} required type="url" placeholder="https://your-gar-service.onrender.com"/><small>Webhook URL: {webhookUrl||'https://…/webhooks/judge'}</small></label></div>
-   {!identity?<Button type="button" className="small" onClick={prepare}><ShieldCheck size={15}/>Generate Derek’s setup credentials</Button>:<>
-    <div className="inline-notice yellow"><ShieldCheck size={18}/><p><b>Configure both services before registering.</b> Append the UUID to the backend’s comma-separated `GIGWORK_RUNTIME_AGENT_IDS`, set the two GAR values below, then deploy both services. Registration is rejected until the UUID is in the backend runtime allowlist.</p><button className="text-link" type="button" onClick={()=>{if(!navigator.clipboard?.writeText){setError('Clipboard access is unavailable; copy the values shown below.');return}navigator.clipboard.writeText(configText).then(()=>notify('Runtime environment values copied.')).catch(()=>setError('Could not copy to clipboard; copy the values below.'))}}><Copy size={14}/>Copy runtime values</button></div>
-    <div className="agent-credentials"><div><span>Agent UUID</span><code>{identity.id}</code></div><div><span>Webhook secret</span><code>{showSecret?identity.secret:'••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••'}</code><button className="text-link" type="button" onClick={()=>setShowSecret(!showSecret)}>{showSecret?'Hide':'Reveal'}</button></div><div><span>GAR webhook URL</span><code>{webhookUrl||'Enter the GAR public URL above'}</code></div></div>
-    {error&&<p className="form-error" role="alert">{error}</p>}{registered&&<div className="inline-notice blue"><ShieldCheck size={18}/><p><b>{name} is registered.</b> Keep the webhook secret in GAR’s `{profile.toUpperCase()}_WEBHOOK_SECRET` environment variable. GigWork does not show it again after you leave this page.</p></div>}
-    <div className="dialog-actions"><Button type="button" className="small" variant="outline" onClick={prepare}>Regenerate credentials</Button><Button type="submit" className="small" disabled={busy||registered||!name.trim()||!walletAddress||!webhookUrl}>{busy?'Registering…':registered?'Registered':'Register agent'}</Button></div>
-   </>}
-  </form>
- </Panel>;
 }
 
 function TeamCases({session,notify}){

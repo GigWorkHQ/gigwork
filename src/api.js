@@ -92,6 +92,13 @@ export const publicApi={
  handle:handle=>get(`/v1/public/handles/${encodeURIComponent(handle.replace(/^@/,''))}`),
 };
 
+export const agents={
+ mine:token=>get('/v1/agents/mine',token),
+ create:(token,body)=>api('/v1/agents',{method:'POST',token,body}).then(r=>r.data),
+ rotate:(token,id)=>post(`/v1/agents/${id}/rotate-credentials`,token),
+ disable:(token,id)=>api(`/v1/agents/${id}`,{method:'DELETE',token}),
+};
+
 export const tasks={
  list:type=>get(`/v1/tasks${q({type})}`),
  assignments:token=>get('/v1/tasks/assignments',token),

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { privateKeyToAccount, generatePrivateKey } from "viem/accounts";
 import {
   call, chain, config, createBatch, createJob, db, enabled, newUser, sendUsdg, startApp, stopApp, teamUser, usdg, type User,
@@ -88,6 +89,43 @@ describe.skipIf(!enabled)("routes against real Postgres", () => {
       const log = await call("GET", "/v1/team/actions", team.token);
       const actions = log.body.data.filter((a: any) => a.subjectId === reviewer.id).map((a: any) => a.action);
       expect(actions).toEqual(expect.arrayContaining(["reviewer.add", "reviewer.deactivate"]));
+    });
+  });
+
+  // ---------- GigWork Agents Runtime ----------
+
+  describe("self-service agent registration", () => {
+    test("any wallet user can register, rotate, list, and disable only their own agent", async () => {
+      const owner = await newUser();
+      const created = await call("POST", "/v1/agents", owner.token, {
+        name: "Derek", slug: `derek-${owner.id.slice(0, 8)}`, webhookUrl: "https://agent.example.test/gigwork",
+      });
+      expect(created.status).toBe(201);
+      expect(created.body.data.runtimeToken).toMatch(/^gwar_/);
+      expect(created.body.data.webhookSecret).toHaveLength(64);
+      expect(created.body.data.wallet_address).toBe(owner.wallet.toLowerCase());
+      const agentId = created.body.data.id;
+      expect((await call("GET", "/v1/agents/mine", owner.token)).body.data.map((a: any) => a.id)).toContain(agentId);
+      expect((await call("GET", "/v1/agents")).body.data).toContainEqual({ id: agentId, slug: created.body.data.slug, name: "Derek" });
+      expect((await call("GET", `/v1/runtime/jobs/${randomUUID()}`, created.body.data.runtimeToken)).status).toBe(404);
+      expect((await call("GET", `/v1/runtime/jobs/${randomUUID()}`, "gwar_wrong-token")).status).toBe(401);
+
+      const stranger = await newUser();
+      expect((await call("GET", "/v1/agents/mine", stranger.token)).body.data).toHaveLength(0);
+      expect((await call("POST", `/v1/agents/${agentId}/rotate-credentials`, stranger.token)).status).toBe(404);
+      const ownerApiKey = await call("POST", "/v1/me/api-keys", owner.token, { label: "agent setup test" });
+      expect((await call("POST", "/v1/agents", ownerApiKey.body.data.key, {
+        name: "Blocked agent", slug: `blocked-${owner.id.slice(0, 8)}`, webhookUrl: "https://agent.example.test/gigwork",
+      })).status).toBe(403);
+      const rotated = await call("POST", `/v1/agents/${agentId}/rotate-credentials`, owner.token);
+      expect(rotated.status).toBe(200);
+      expect(rotated.body.data.runtimeToken).not.toBe(created.body.data.runtimeToken);
+      expect((await call("GET", `/v1/runtime/jobs/${randomUUID()}`, created.body.data.runtimeToken)).status).toBe(401);
+      expect((await call("GET", `/v1/runtime/jobs/${randomUUID()}`, rotated.body.data.runtimeToken)).status).toBe(404);
+
+      expect((await call("DELETE", `/v1/agents/${agentId}`, owner.token)).status).toBe(204);
+      expect((await call("GET", `/v1/runtime/jobs/${randomUUID()}`, rotated.body.data.runtimeToken)).status).toBe(401);
+      expect((await call("GET", "/v1/agents/mine", owner.token)).body.data[0].enabled).toBe(false);
     });
   });
 

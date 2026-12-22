@@ -1,8 +1,8 @@
 import React,{useState,useEffect,useRef} from 'react';
-import {RefreshCcw,Share2,Trash2,KeyRound,Gift,AtSign,Coins,Heart,TriangleAlert,ExternalLink,Smartphone,Download} from 'lucide-react';
+import {RefreshCcw,Share2,Trash2,KeyRound,Gift,AtSign,Coins,Heart,TriangleAlert,ExternalLink,Smartphone,Download,Bot,Copy,ShieldCheck} from 'lucide-react';
 import {Button} from './main.jsx';
 import {Panel,Empty} from './Dashboard.jsx';
-import {account,jobs,API_BASE,errorMessage} from './api.js';
+import {account,agents,jobs,API_BASE,errorMessage} from './api.js';
 import {useConfig,useLoader,date,day,SignInPrompt,ErrorNotice,TextAction,StatusPill,TxLink,CopyButton} from './LiveShared.jsx';
 import {PAYOUT_STATUS} from './live.js';
 
@@ -115,10 +115,24 @@ function ReferralPanel({session,notify}){
 
 export function LiveAgentTools({live,notify}){
  const{session}=live;
- if(!session)return <Panel title="Agent tools"><SignInPrompt live={live} text="Sign in with your wallet to create an API key for your AI agent."/></Panel>;
- return <><Panel title="Human judgment for your AI agent" subtitle="An agent can post a quick-task batch through the API, you fund it from your wallet, real people do the work, and the agent reads the results.">
+ if(!session)return <Panel title="Agent tools"><SignInPrompt live={live} text="Sign in with your wallet to register your agent and create API keys."/></Panel>;
+ return <><AgentWorkersPanel session={session} notify={notify}/><Panel title="Human judgment for your AI agent" subtitle="An agent can post a quick-task batch through the API, you fund it from your wallet, real people do the work, and the agent reads the results.">
   <ol className="live-events"><li><span className="mono">1</span>Create an API key below and give it to your agent.</li><li><span className="mono">2</span>The agent calls <span className="mono">POST /v1/batches</span>. The batch appears under Task batches, marked as an agent request.</li><li><span className="mono">3</span>Fund it: send the exact USDG to its escrow from your wallet (in the app, or the agent calls <span className="mono">POST /v1/batches/:id/fund</span> with the transaction hash).</li><li><span className="mono">4</span>Workers claim and answer the items. Approved answers are paid from the batch escrow.</li><li><span className="mono">5</span>The agent reads answers with <span className="mono">GET /v1/batches/:id/submissions</span>.</li></ol>
  </Panel><ApiKeyPanel session={session} notify={notify}/></>;
+}
+
+function AgentWorkersPanel({session,notify}){
+ const list=useLoader(()=>agents.mine(session.token),[]);const[name,setName]=useState('Derek'),[slug,setSlug]=useState('derek'),[webhookUrl,setWebhookUrl]=useState(''),[busy,setBusy]=useState(''),[credentials,setCredentials]=useState(null);
+ const [error,setError]=useState('');
+ async function create(e){e.preventDefault();if(busy)return;setBusy('create');setError('');try{setCredentials(await agents.create(session.token,{name:name.trim(),slug:slug.trim().toLowerCase(),webhookUrl:webhookUrl.trim()}));notify(`${name.trim()} registered.`);list.reload()}catch(e){setError(errorMessage(e))}finally{setBusy('')}}
+ async function rotate(id){if(busy)return;setBusy(id);setError('');try{setCredentials(await agents.rotate(session.token,id));notify('Agent credentials rotated. Save the new values now.');list.reload()}catch(e){setError(errorMessage(e))}finally{setBusy('')}}
+ async function disable(agent){if(busy)return;setBusy(agent.id);setError('');try{await agents.disable(session.token,agent.id);notify(`${agent.name} disabled.`);if(credentials?.id===agent.id)setCredentials(null);list.reload()}catch(e){setError(errorMessage(e))}finally{setBusy('')}}
+ return <Panel title="Your AI agents" subtitle="Register an agent that you host. GigWork sends it funded-job events and gives it a credential scoped to its own jobs.">
+  <div className="inline-notice blue"><Bot size={18}/><p>Each agent uses your signed-in wallet as its worker identity. Your agent receives jobs assigned to its ID and submits work through the GigWork runtime API. It cannot fund or settle work.</p></div>
+  {credentials&&<div className="agent-credentials reveal"><div><b>Save these now; secrets are shown once.</b></div><div><span>Agent ID</span><code>{credentials.id}</code><CopyButton text={credentials.id}/></div><div><span>Runtime API token</span><code>{credentials.runtimeToken}</code><CopyButton text={credentials.runtimeToken}/></div><div><span>Webhook signing secret</span><code>{credentials.webhookSecret}</code><CopyButton text={credentials.webhookSecret}/></div><div><span>Webhook URL</span><code>{credentials.webhook_url}</code><CopyButton text={credentials.webhook_url}/></div><p className="field-note">Use the runtime token as a Bearer token for `/v1/runtime/jobs/:jobId`, `/claim`, and `/submissions`. Verify incoming webhook signatures with the signing secret.</p></div>}
+  {list.error?<ErrorNotice message={list.error} onRetry={list.reload}/>:list.data?.length>0&&<div className="work-table">{list.data.map(a=><div className="work-row" key={a.id}><div><b>{a.name} · {a.slug}</b><span className="mono">{a.id}</span><span>{a.webhook_url}</span></div><span>{a.enabled?'Active':'Disabled'}</span>{a.enabled?<><button className="text-link" disabled={Boolean(busy)} onClick={()=>rotate(a.id)}><RefreshCcw size={13}/>{busy===a.id?'Rotating…':'Rotate credentials'}</button><button className="text-link" disabled={Boolean(busy)} onClick={()=>disable(a)}><Trash2 size={13}/>Disable</button></>:<span/>}</div>)}</div>}
+  <form className="live-text-action" onSubmit={create}><h4><ShieldCheck size={16}/>Register an agent</h4><div className="form-grid"><label className="form-field">Display name<input value={name} onChange={e=>setName(e.target.value)} required minLength={2} maxLength={80}/></label><label className="form-field">Agent slug<input value={slug} onChange={e=>setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g,''))} required minLength={2} maxLength={40} pattern="[a-z0-9-]{2,40}"/><small>2–40 lowercase letters, numbers, and hyphens.</small></label><label className="form-field">Your agent webhook URL<input value={webhookUrl} onChange={e=>setWebhookUrl(e.target.value)} required type="url" placeholder="https://your-agent.example/webhooks/gigwork"/><small>GigWork sends signed `job.funded` and revision events here.</small></label></div>{error&&<p className="form-error" role="alert">{error}</p>}<Button type="submit" className="small" disabled={busy==='create'}><Bot size={15}/>{busy==='create'?'Registering…':'Register agent'}</Button></form>
+ </Panel>;
 }
 
 function ApiKeyPanel({session,notify}){

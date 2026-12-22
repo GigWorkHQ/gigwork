@@ -4,7 +4,7 @@ import type { PoolClient } from "pg";
 import { formatUnits } from "viem";
 import { z } from "zod";
 import { requireAuth, requireTeam } from "./auth.js";
-import { config, runtimeAgentIds, teamWallets } from "./config.js";
+import { config, teamWallets } from "./config.js";
 import { jobAssetSchema, usdgAmountSchema } from "./currency.js";
 import { assertDailyCreateLimit, logTeamAction, toRaw } from "./common.js";
 import { decryptPayload, encryptPayload, payloadDigest } from "./crypto.js";
@@ -121,8 +121,6 @@ jobsRouter.post(
   asyncRoute(async (request, response) => {
     const input = createInput.parse(request.body);
     if (input.agentId) {
-      if (!runtimeAgentIds.has(input.agentId.toLowerCase()))
-        throw new ApiError(400, "agent_not_available", "This GigWork agent is not available for jobs.");
       const agent = await db.query("SELECT 1 FROM agent_workers WHERE id=$1 AND enabled=true", [input.agentId]);
       if (!agent.rowCount) throw new ApiError(404, "agent_not_found", "This GigWork agent is not available.");
     }

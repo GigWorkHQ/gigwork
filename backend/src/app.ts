@@ -20,7 +20,7 @@ import { opsStatus } from "./ops.js";
 import { mobileRouter } from "./mobile.js";
 import { pairInput, pairingRouter, redeemPairingCode } from "./pairing.js";
 import { agentRuntimeRouter } from "./agent-runtime.js";
-import { publicAgentsRouter, teamAgentWorkersRouter } from "./agent-workers.js";
+import { publicAgentsRouter, selfAgentWorkersRouter, teamAgentWorkersRouter } from "./agent-workers.js";
 
 const app = express();
 app.set("trust proxy", config.TRUST_PROXY);
@@ -111,6 +111,7 @@ app.use("/v1/contracts", contractsRouter);
 app.use("/v1/reviews", reviewsRouter);
 app.use("/v1/public", publicRouter);
 app.use("/v1/agents", publicAgentsRouter);
+app.use("/v1/agents", selfAgentWorkersRouter);
 app.use("/v1/mobile", mobileRouter);
 app.use("/v1", recoveryRouter);
 app.use("/v1", pairingRouter);

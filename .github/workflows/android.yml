@@ -1,7 +1,8 @@
 name: Android companion app
 
 # Same flow as Tera's Android build. Every push to main that touches android/ (or the web files the app shares)
-# builds a GigWork Preview APK with its JavaScript bundled, checks the APK's identity, and publishes it with a
+# builds a GigWork Preview APK with its JavaScript bundled and checks the APK's identity. While the app is held back
+# as "coming soon", a push no longer publishes it: a manual run with publish_preview=true publishes the APK with a
 # version manifest (its SHA-256, computed in this run) to the android-preview release. The web app's
 # "Download for Android" button and the in-app updater both read that release through the API.
 # A manual run with signed_release=true builds the production app from the release keystore secrets.
@@ -14,6 +15,10 @@ on:
     paths: ["android/**", "src/live.js", "public/assets/mascots/**", ".github/workflows/android.yml"]
   workflow_dispatch:
     inputs:
+      publish_preview:
+        description: Publish the preview APK to the android-preview release (main only). Pushes build and test without publishing while the app is held back.
+        type: boolean
+        default: false
       signed_release:
         description: Build a production-signed APK and publish it to the android-production release (main only; needs signing secrets)
         type: boolean
@@ -45,7 +50,7 @@ jobs:
       EXPO_NO_TELEMETRY: "1"
       EXPO_PUBLIC_API_URL: https://gigwork-api-uhpj.onrender.com
       EXPO_PUBLIC_WEB_URL: https://www.gigworkhq.com
-      PUBLISH_PREVIEW: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      PUBLISH_PREVIEW: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_preview }}
       PUBLISH_PRODUCTION: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.signed_release }}
       GIGWORK_SIGNED_RELEASE: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.signed_release && 'true' || 'false' }}
       GIGWORK_VERSION_CODE: ${{ github.run_number }}

@@ -91,6 +91,73 @@ describe.skipIf(!enabled)("routes against real Postgres", () => {
     });
   });
 
+  // ---------- GigWork Agents Runtime ----------
+
+  describe("agent worker runtime", () => {
+    test.skipIf(!process.env.GIGWORK_RUNTIME_TOKEN)("a registered agent receives only its funded jobs and submits through the normal review lifecycle", async () => {
+      const agentId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+      const runtimeToken = process.env.GIGWORK_RUNTIME_TOKEN!;
+      const team = await teamUser();
+      const agentWallet = (await newUser()).wallet;
+      const registered = await call("PUT", `/v1/team/agents/${agentId}`, team.token, {
+        slug: "judge",
+        name: "Judge",
+        walletAddress: agentWallet,
+        webhookUrl: "https://runtime.example.test/webhooks/judge",
+        webhookSecret: "test-runtime-webhook-secret-0123456789abcdef",
+      });
+      expect(registered.status).toBe(200);
+      expect((await call("GET", "/v1/agents")).body.data).toContainEqual({ id: agentId, slug: "judge", name: "Judge" });
+      expect(JSON.stringify((await call("GET", "/v1/agents")).body)).not.toContain("webhookSecret");
+
+      const client = await newUser();
+      const created = await call("POST", "/v1/jobs", client.token, {
+        title: "Judge two summaries",
+        description: "Compare the two summaries and explain which is more accurate.",
+        acceptanceCriteria: ["Choose one summary", "Explain the decision"],
+        asset: "usdg",
+        amount: "1",
+        agentId,
+      });
+      expect(created.status).toBe(201);
+      expect(created.body.data.agent.id).toBe(agentId);
+      expect((await call("GET", "/v1/jobs/ready")).body.data.some((job: any) => job.id === created.body.data.id)).toBe(false);
+      expect((await call("GET", `/v1/runtime/jobs/${created.body.data.id}`, "wrong-runtime-token" )).status).toBe(401);
+      expect((await call("GET", `/v1/runtime/jobs/${created.body.data.id}`, runtimeToken)).status).toBe(404);
+
+      const txHash = sendUsdg(client.wallet, created.body.data.escrowAddress, usdg(1));
+      const funded = await call("POST", `/v1/jobs/${created.body.data.id}/fund`, client.token, { transactionHash: txHash });
+      expect(funded.status).toBe(200);
+      const pendingEvent = await db.query<{ count: string }>(
+        "SELECT count(*)::text AS count FROM agent_runtime_events WHERE job_id=$1 AND status='pending'",
+        [created.body.data.id],
+      );
+      expect(pendingEvent.rows[0].count).toBe("1");
+
+      const job = await call("GET", `/v1/runtime/jobs/${created.body.data.id}`, runtimeToken);
+      expect(job.status).toBe(200);
+      expect(job.body.data.brief).toContain("Compare the two summaries");
+      expect((await call("POST", `/v1/runtime/jobs/${created.body.data.id}/claim`, runtimeToken, {})).status).toBe(200);
+      const submission = await call("POST", `/v1/runtime/jobs/${created.body.data.id}/submissions`, runtimeToken, {
+        summary: "Evaluation complete",
+        deliverable: "Summary A is more accurate because it follows the supplied facts.",
+        evidence: [],
+      });
+      expect(submission.status).toBe(201);
+      const stored = await call("GET", `/v1/jobs/${created.body.data.id}`, client.token);
+      expect(stored.body.data.status).toBe("submitted");
+      expect(stored.body.data.doerWallet).toBe(agentWallet);
+
+      const eventId = "test-agent-event-1";
+      const receipt = { eventId, agentId };
+      expect((await call("POST", "/v1/runtime/event-receipts/claim", runtimeToken, receipt)).body.data.claimed).toBe(true);
+      expect((await call("POST", "/v1/runtime/event-receipts/claim", runtimeToken, receipt)).body.data.state).toBe("processing");
+      await call("POST", "/v1/runtime/event-receipts/complete", runtimeToken, receipt);
+      const replay = await call("POST", "/v1/runtime/event-receipts/claim", runtimeToken, receipt);
+      expect(replay.body.data).toEqual({ claimed: false, state: "completed" });
+    });
+  });
+
   // ---------- amounts and limits (L-3) ----------
 
   describe("listing limits", () => {

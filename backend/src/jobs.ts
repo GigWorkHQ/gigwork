@@ -4,7 +4,7 @@ import type { PoolClient } from "pg";
 import { formatUnits } from "viem";
 import { z } from "zod";
 import { requireAuth, requireTeam } from "./auth.js";
-import { config, teamWallets } from "./config.js";
+import { config, runtimeAgentIds, teamWallets } from "./config.js";
 import { jobAssetSchema, usdgAmountSchema } from "./currency.js";
 import { assertDailyCreateLimit, logTeamAction, toRaw } from "./common.js";
 import { decryptPayload, encryptPayload, payloadDigest } from "./crypto.js";
@@ -25,6 +25,7 @@ const createInput = z.object({
   acceptanceCriteria: z.array(z.string().trim().min(1).max(500)).min(1).max(20),
   asset: jobAssetSchema,
   amount: usdgAmountSchema,
+  agentId: z.string().uuid().optional(),
 });
 const submissionInput = z.object({
   summary: z.string().trim().min(1).max(10_000),
@@ -59,12 +60,17 @@ type JobRow = {
   review_due_at: Date | null;
   client_handle: string | null;
   doer_handle: string | null;
+  agent_worker_id: string | null;
+  agent_slug: string | null;
+  agent_name: string | null;
 };
 
 const jobSelect = `SELECT j.*, c.wallet_address AS client_wallet, d.wallet_address AS doer_wallet,
-    c.handle AS client_handle, d.handle AS doer_handle, ew.address AS escrow_address
+    c.handle AS client_handle, d.handle AS doer_handle, ew.address AS escrow_address,
+    aw.slug AS agent_slug, aw.name AS agent_name
   FROM jobs j JOIN users c ON c.id=j.client_id
   LEFT JOIN users d ON d.id=j.doer_id
+  LEFT JOIN agent_workers aw ON aw.id=j.agent_worker_id
   JOIN job_escrow_wallets ew ON ew.job_id=j.id`;
 
 function presentJob(job: JobRow) {
@@ -74,6 +80,7 @@ function presentJob(job: JobRow) {
     doerWallet: job.doer_wallet,
     clientHandle: job.client_handle ? `@${job.client_handle}` : null,
     doerHandle: job.doer_handle ? `@${job.doer_handle}` : null,
+    agent: job.agent_worker_id ? { id: job.agent_worker_id, slug: job.agent_slug, name: job.agent_name } : null,
     title: job.title,
     description: job.description,
     acceptanceCriteria: job.acceptance_criteria,
@@ -113,6 +120,12 @@ jobsRouter.post(
   requireAuth,
   asyncRoute(async (request, response) => {
     const input = createInput.parse(request.body);
+    if (input.agentId) {
+      if (!runtimeAgentIds.has(input.agentId.toLowerCase()))
+        throw new ApiError(400, "agent_not_available", "This GigWork agent is not available for jobs.");
+      const agent = await db.query("SELECT 1 FROM agent_workers WHERE id=$1 AND enabled=true", [input.agentId]);
+      if (!agent.rowCount) throw new ApiError(404, "agent_not_found", "This GigWork agent is not available.");
+    }
     const amount = toRaw(input.amount);
     const id = randomUUID();
     const escrow = makeEscrowWallet(id);
@@ -125,8 +138,8 @@ jobsRouter.post(
       await client.query("BEGIN");
       await assertDailyCreateLimit(client, request.auth!.userId);
       await client.query(
-        `INSERT INTO jobs (id,client_id,title,description,acceptance_criteria,asset,amount_raw,token_address,deadline_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        `INSERT INTO jobs (id,client_id,title,description,acceptance_criteria,asset,amount_raw,token_address,deadline_at,agent_worker_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
         [
           id,
           request.auth!.userId,
@@ -137,6 +150,7 @@ jobsRouter.post(
           amount.toString(),
           config.USDG_TOKEN_ADDRESS.toLowerCase(),
           deadlineAt,
+          input.agentId ?? null,
         ],
       );
       await client.query(
@@ -165,7 +179,7 @@ jobsRouter.get(
     const page = z.coerce.number().int().min(1).max(10_000).default(1).parse(request.query.page);
     const limit = z.coerce.number().int().min(1).max(100).default(30).parse(request.query.limit);
     const result = await db.query<JobRow>(
-      `${jobSelect} WHERE j.status='ready' ORDER BY j.created_at DESC LIMIT $1 OFFSET $2`,
+      `${jobSelect} WHERE j.status='ready' AND j.agent_worker_id IS NULL ORDER BY j.created_at DESC LIMIT $1 OFFSET $2`,
       [limit, (page - 1) * limit],
     );
     response.json({ data: result.rows.map(presentJob), page, limit });
@@ -196,7 +210,7 @@ jobsRouter.get(
       job.client_id === request.auth!.userId ||
       job.doer_id === request.auth!.userId ||
       teamWallets.has(request.auth!.walletAddress.toLowerCase());
-    if (!allowed && job.status !== "ready")
+    if (!allowed && (job.status !== "ready" || job.agent_worker_id !== null))
       throw new ApiError(404, "job_not_found", "This job does not exist.");
     const review = (await casesFor("job", [id])).get(id) ?? null;
     const settlement = (await db.query<{ status: string; attempts: number; error: string | null }>(
@@ -236,8 +250,8 @@ jobsRouter.post(
     const client = await db.connect();
     try {
       await client.query("BEGIN");
-      const locked = await client.query<{ status: string; funding_tx_hash: string | null }>(
-        "SELECT status,funding_tx_hash FROM jobs WHERE id=$1 FOR UPDATE",
+      const locked = await client.query<{ status: string; funding_tx_hash: string | null; agent_worker_id: string | null }>(
+        "SELECT status,funding_tx_hash,agent_worker_id FROM jobs WHERE id=$1 FOR UPDATE",
         [id],
       );
       const current = locked.rows[0];
@@ -256,6 +270,13 @@ jobsRouter.post(
         transactionHash: verified.hash,
         blockNumber: verified.blockNumber,
       });
+      if (current.agent_worker_id) {
+        const payload = { type: "job.funded", jobId: id, agentId: current.agent_worker_id };
+        await client.query(
+          "INSERT INTO agent_runtime_events (agent_worker_id,job_id,event_type,payload) VALUES ($1,$2,'job.funded',$3)",
+          [current.agent_worker_id, id, JSON.stringify(payload)],
+        );
+      }
       await client.query("COMMIT");
       response.json({ data: { jobId: id, status: "ready", transactionHash: verified.hash } });
     } catch (error) {

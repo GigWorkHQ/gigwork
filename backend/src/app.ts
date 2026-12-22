@@ -19,6 +19,8 @@ import { recoveryRouter } from "./recovery.js";
 import { opsStatus } from "./ops.js";
 import { mobileRouter } from "./mobile.js";
 import { pairInput, pairingRouter, redeemPairingCode } from "./pairing.js";
+import { agentRuntimeRouter } from "./agent-runtime.js";
+import { publicAgentsRouter, teamAgentWorkersRouter } from "./agent-workers.js";
 
 const app = express();
 app.set("trust proxy", config.TRUST_PROXY);
@@ -96,8 +98,10 @@ cronRouter.post("/settle", asyncRoute(async (request, response) => {
 app.use("/v1/auth", authRouter);
 // Mounted before the /v1 routers that require a session, which would otherwise answer the cron bearer with 401.
 app.use("/v1/cron", cronRouter);
+app.use("/v1/runtime", agentRuntimeRouter);
 app.use("/v1/jobs", jobsRouter);
 app.use("/v1/team", teamJobsRouter);
+app.use("/v1/team", teamAgentWorkersRouter);
 app.use("/v1/team", teamReviewsRouter);
 app.use("/v1/team", teamAccountRouter);
 app.use("/v1/batches", batchesRouter);
@@ -106,6 +110,7 @@ app.use("/v1/gigs", gigsRouter);
 app.use("/v1/contracts", contractsRouter);
 app.use("/v1/reviews", reviewsRouter);
 app.use("/v1/public", publicRouter);
+app.use("/v1/agents", publicAgentsRouter);
 app.use("/v1/mobile", mobileRouter);
 app.use("/v1", recoveryRouter);
 app.use("/v1", pairingRouter);

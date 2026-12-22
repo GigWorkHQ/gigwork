@@ -22,6 +22,9 @@ const env = z
     TEAM_WALLET_ADDRESSES: z.string().default(""),
     GAS_WALLET_PRIVATE_KEY: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
     CRON_SECRET: z.string().min(32),
+    // One bearer credential for GAR, restricted to this UUID list. Leave unset to disable runtime routes.
+    GIGWORK_RUNTIME_TOKEN: z.string().min(32).optional(),
+    GIGWORK_RUNTIME_AGENT_IDS: z.string().default(""),
     TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(1),
     JOB_REVIEW_HOURS: z.coerce.number().int().min(24).max(336).default(72),
     REVIEW_DRAW_DELAY_MINUTES: z.coerce.number().int().min(0).max(1440).default(60),
@@ -78,3 +81,9 @@ export const stockTokens = env.STOCK_TOKENS.split(",")
 export const stockExcludedCountries = new Set(
   env.STOCK_EXCLUDED_COUNTRIES.split(",").map((code) => code.trim().toUpperCase()).filter(Boolean),
 );
+export const runtimeAgentIds = new Set(
+  env.GIGWORK_RUNTIME_AGENT_IDS.split(",").map((id) => id.trim().toLowerCase()).filter(Boolean),
+);
+for (const id of runtimeAgentIds) {
+  if (!z.string().uuid().safeParse(id).success) throw new Error("GIGWORK_RUNTIME_AGENT_IDS must be a comma-separated list of UUIDs.");
+}

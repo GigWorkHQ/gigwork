@@ -98,13 +98,16 @@ describe.skipIf(!enabled)("routes against real Postgres", () => {
     test.skipIf(!config.GIGWORK_RUNTIME_TOKEN)("wallet users get an agent ID and webhook secret while GAR keeps the shared runtime token", async () => {
       const owner = await newUser();
       const created = await call("POST", "/v1/agents", owner.token, {
-        name: "Derek", slug: `derek-${owner.id.slice(0, 8)}`, webhookUrl: "https://agent.example.test/gigwork",
+        name: "Derek", slug: `derek-${owner.id.slice(0, 8)}`, webhookUrl: "https://8.8.8.8/gigwork",
       });
       expect(created.status).toBe(201);
       expect(created.body.data.runtimeToken).toBeUndefined();
       expect(created.body.data.webhookSecret).toHaveLength(64);
       expect(created.body.data.wallet_address).toBe(owner.wallet.toLowerCase());
       const agentId = created.body.data.id;
+      expect((await call("POST", "/v1/agents", owner.token, {
+        name: "Loopback agent", slug: `loopback-${owner.id.slice(0, 8)}`, webhookUrl: "https://127.0.0.1/gigwork",
+      })).status).toBe(400);
       expect((await call("GET", "/v1/agents/mine", owner.token)).body.data.map((a: any) => a.id)).toContain(agentId);
       expect((await call("GET", "/v1/agents")).body.data).toContainEqual({ id: agentId, slug: created.body.data.slug, name: "Derek" });
       expect((await call("GET", `/v1/runtime/jobs/${randomUUID()}`, config.GIGWORK_RUNTIME_TOKEN)).status).toBe(404);
@@ -115,7 +118,7 @@ describe.skipIf(!enabled)("routes against real Postgres", () => {
       expect((await call("POST", `/v1/agents/${agentId}/rotate-credentials`, stranger.token)).status).toBe(404);
       const ownerApiKey = await call("POST", "/v1/me/api-keys", owner.token, { label: "agent setup test" });
       expect((await call("POST", "/v1/agents", ownerApiKey.body.data.key, {
-        name: "Blocked agent", slug: `blocked-${owner.id.slice(0, 8)}`, webhookUrl: "https://agent.example.test/gigwork",
+        name: "Blocked agent", slug: `blocked-${owner.id.slice(0, 8)}`, webhookUrl: "https://8.8.8.8/gigwork",
       })).status).toBe(403);
       const rotated = await call("POST", `/v1/agents/${agentId}/rotate-credentials`, owner.token);
       expect(rotated.status).toBe(200);
@@ -140,7 +143,7 @@ describe.skipIf(!enabled)("routes against real Postgres", () => {
         slug: "judge",
         name: "Judge",
         walletAddress: agentWallet,
-        webhookUrl: "https://runtime.example.test/webhooks/judge",
+        webhookUrl: "https://8.8.8.8/webhooks/judge",
         webhookSecret: "test-runtime-webhook-secret-0123456789abcdef",
       });
       expect(registered.status).toBe(200);

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { erc20Abi, keccak256, type Address, type Hash, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { config } from "./config.js";
+import { assertPayoutProcessingEnabled, canStartPayoutProcessing } from "./payout-control.js";
 import { decryptSecret, encryptSecret } from "./crypto.js";
 import { db } from "./db/index.js";
 import { gasAccount, publicClient, verifyJobFunding } from "./escrow.js";
@@ -263,6 +264,7 @@ async function signTransfer(escrowId: string, transfer: TransferRow, account: Re
 
 // Send every pending payout of one escrow, in order, under a lease so only one worker signs its nonces.
 export async function processEscrow(escrowId: string) {
+  if (!canStartPayoutProcessing(config.PAYOUTS_PAUSED)) return;
   const leased = await db.query<{ address: Address; encrypted_private_key: string }>(
     `UPDATE escrow_accounts SET lease_until=now()+interval '5 minutes'
      WHERE id=$1 AND (lease_until IS NULL OR lease_until<now()) RETURNING address,encrypted_private_key`,
@@ -279,6 +281,7 @@ export async function processEscrow(escrowId: string) {
       );
       if (!pending.rowCount) return;
       for (const [index, transfer] of pending.rows.entries()) {
+        if (!canStartPayoutProcessing(config.PAYOUTS_PAUSED)) return;
         await db.query("UPDATE escrow_accounts SET lease_until=now()+interval '5 minutes' WHERE id=$1", [escrowId]);
         await db.query("UPDATE escrow_transfers SET attempts=attempts+1,updated_at=now() WHERE id=$1", [transfer.id]);
         try {
@@ -288,6 +291,7 @@ export async function processEscrow(escrowId: string) {
             await ensureGas(escrowId, leased.rows[0].address, gasPrice, pending.rowCount - index);
             signed = await signTransfer(escrowId, transfer, account, gasPrice);
           }
+          assertPayoutProcessingEnabled(config.PAYOUTS_PAUSED);
           await sendPersisted(signed.raw, signed.hash);
           await db.query("UPDATE escrow_transfers SET status='complete',error=NULL,completed_at=now(),updated_at=now() WHERE id=$1", [transfer.id]);
         } catch (error) {

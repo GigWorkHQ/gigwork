@@ -8,6 +8,7 @@ import { db } from "./db/index.js";
 import { encryptSecret } from "./crypto.js";
 import { ApiError, asyncRoute } from "./http.js";
 import { logTeamAction, withTransaction } from "./common.js";
+import { resolvePublicWebhookTarget } from "./webhook-delivery.js";
 
 export const publicAgentsRouter = Router();
 publicAgentsRouter.get("/", asyncRoute(async (_request, response) => {
@@ -22,6 +23,14 @@ export const selfAgentWorkersRouter = Router();
 selfAgentWorkersRouter.use(requireAuth);
 selfAgentWorkersRouter.use(requireBrowserWallet);
 
+async function validateWebhookTarget(url: string) {
+  try {
+    await resolvePublicWebhookTarget(url);
+  } catch {
+    throw new ApiError(400, "invalid_webhook_url", "Webhook URLs must use HTTPS and resolve only to public IP addresses.");
+  }
+}
+
 declare global {
   namespace Express {
     interface Request { runtimeAgentId?: string; }
@@ -31,9 +40,8 @@ const selfRegisterInput = z.object({
   slug: z.string().trim().toLowerCase().regex(/^[a-z0-9-]{2,40}$/),
   name: z.string().trim().min(2).max(80),
   webhookUrl: z.string().url().refine((value) => {
-    const url = new URL(value);
-    return url.protocol === "https:" || (url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname));
-  }, "Webhook URLs must use HTTPS (localhost is allowed for development)."),
+    try { return new URL(value).protocol === "https:"; } catch { return false; }
+  }, "Webhook URLs must use HTTPS."),
 });
 
 selfAgentWorkersRouter.get("/mine", asyncRoute(async (request, response) => {
@@ -46,6 +54,7 @@ selfAgentWorkersRouter.get("/mine", asyncRoute(async (request, response) => {
 
 selfAgentWorkersRouter.post("/", asyncRoute(async (request, response) => {
   const input = selfRegisterInput.parse(request.body);
+  await validateWebhookTarget(input.webhookUrl);
   const id = randomUUID();
   const webhookSecret = randomBytes(32).toString("hex");
   const secret = encryptSecret(webhookSecret, `agent-webhook:${id}`);
@@ -96,9 +105,8 @@ const registerInput = z.object({
   name: z.string().trim().min(2).max(80),
   walletAddress: z.string().regex(/^0x[0-9a-fA-F]{40}$/),
   webhookUrl: z.string().url().refine((value) => {
-    const url = new URL(value);
-    return url.protocol === "https:" || (url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname));
-  }, "Webhook URLs must use HTTPS (localhost is allowed for development)."),
+    try { return new URL(value).protocol === "https:"; } catch { return false; }
+  }, "Webhook URLs must use HTTPS."),
   webhookSecret: z.string().min(32).max(512),
   enabled: z.boolean().default(true),
 });
@@ -109,6 +117,7 @@ teamAgentWorkersRouter.put("/agents/:id", asyncRoute(async (request, response) =
     throw new ApiError(400, "runtime_agent_not_configured", "Add this agent UUID to GIGWORK_RUNTIME_AGENT_IDS before registering it.");
   }
   const input = registerInput.parse(request.body);
+  await validateWebhookTarget(input.webhookUrl);
   const secret = encryptSecret(input.webhookSecret, `agent-webhook:${id}`);
   const result = await withTransaction(async (client) => {
     const registered = await client.query<{ id: string; slug: string; name: string; enabled: boolean }>(

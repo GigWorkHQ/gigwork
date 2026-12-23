@@ -15,6 +15,7 @@ export async function opsStatus() {
   ]);
   const threshold = parseEther(config.GAS_ALERT_MIN_ETH);
   return {
+    payoutsPaused: config.PAYOUTS_PAUSED,
     gasWallet: gasWalletAddress,
     gasBalanceEth: balance === null ? null : formatEther(balance),
     gasAlertBelowEth: config.GAS_ALERT_MIN_ETH,
@@ -31,6 +32,7 @@ export async function checkOpsAlerts() {
   const problems: string[] = [];
   if (status.gasLow) problems.push(`gas wallet ${status.gasWallet} holds ${status.gasBalanceEth} ETH (alert below ${status.gasAlertBelowEth})`);
   if (status.payoutsFailed > 0) problems.push(`${status.payoutsFailed} escrow payout(s) failed and need a team retry`);
+  if (status.payoutsPaused) problems.push("payout processing is paused by operator configuration");
   if (!problems.length) return;
   if (Date.now() - lastAlertAt < 3_600_000) return;
   lastAlertAt = Date.now();

@@ -52,7 +52,7 @@ These hold for every escrow, and the tests check them (`backend/tests/integratio
 | Double payout after a restart | Signed transactions persisted before broadcast; only a definite not-found clears a send | — |
 | Failed payout (issuer freeze) | Failed-payout queue with logged team retry to the same recipient | Needs a human |
 | Operator or infrastructure compromise | Secrets held only on the host; the encryption key is separate from the auth pepper | **Accepted:** custodial escrow (see SECURITY.md) |
-| Dependency advisories | Exact pins and a frozen lockfile; OSV, CodeQL and gitleaks run in CI | — |
+| Dependency advisories | Exact pins and a frozen lockfile; blocking OSV checks for backend and GAR, frontend OSV report, CodeQL and gitleaks run in CI | Some frontend transitive advisories remain under review |
 
 ## Live deployment
 

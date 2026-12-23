@@ -79,6 +79,9 @@ jobs:
         working-directory: gigwork-agents
         run: bun install --frozen-lockfile
 
+      - name: Fail on known GAR dependency advisories (OSV)
+        run: python3 scripts/osv-check.py gigwork-agents/bun.lock
+
       - name: Type-check GAR
         working-directory: gigwork-agents
         run: bun run check

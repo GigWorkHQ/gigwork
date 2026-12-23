@@ -7,6 +7,7 @@ import { db } from "./db/index.js";
 import { decryptPayload, decryptSecret, encryptPayload, payloadDigest } from "./crypto.js";
 import { ApiError, asyncRoute } from "./http.js";
 import { requireRuntimeAuth } from "./agent-workers.js";
+import { postSignedWebhook } from "./webhook-delivery.js";
 
 export const agentRuntimeRouter = Router();
 agentRuntimeRouter.use(requireRuntimeAuth);
@@ -249,17 +250,11 @@ export async function dispatchAgentEvents() {
     const secret = decryptSecret(event.webhook_secret_ciphertext, `agent-webhook:${event.agent_worker_id}`);
     const signature = createHmac("sha256", secret).update(body).digest("hex");
     try {
-      const response = await fetch(event.webhook_url, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-gigwork-event-id": event.id,
-          "x-gigwork-signature": `sha256=${signature}`,
-        },
-        body,
-        signal: AbortSignal.timeout(15_000),
+      await postSignedWebhook(event.webhook_url, body, {
+        "content-type": "application/json",
+        "x-gigwork-event-id": event.id,
+        "x-gigwork-signature": `sha256=${signature}`,
       });
-      if (!response.ok) throw new Error(`GAR returned HTTP ${response.status}.`);
       await db.query(
         "UPDATE agent_runtime_events SET status='delivered',delivered_at=now(),lease_until=NULL,last_error=NULL WHERE id=$1",
         [event.id],

@@ -18,6 +18,10 @@ Payouts pause; no funds are lost.
 1. Send ETH on Robinhood Chain to the gas wallet in `GET /v1/config` → `gasWallet`. Each payout uses well under 0.0001 ETH; keep at least 0.002 ETH.
 2. Within a minute or two, the keeper resumes pending payouts. Watch `payoutsPending` fall.
 
+## Operator payout pause
+
+Set `PAYOUTS_PAUSED=true` in the backend service environment and redeploy to stop all new payout and refund broadcasts from escrow workers and job settlement workers. Existing transfers remain queued; no records or signatures are deleted. Check `GET /health/ops` for `payoutsPaused: true`. After investigating, set `PAYOUTS_PAUSED=false`, redeploy, and monitor the pending and failed counts. This switch does not undo a transaction already broadcast to the chain.
+
 ## A payout failed
 
 A transfer reverted, usually because the token issuer froze the recipient, or the escrow is short.

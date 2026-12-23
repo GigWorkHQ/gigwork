@@ -21,6 +21,8 @@ const env = z
     DATA_ENCRYPTION_KEY: z.string().min(32),
     TEAM_WALLET_ADDRESSES: z.string().default(""),
     GAS_WALLET_PRIVATE_KEY: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+    // Emergency stop for backend-managed payout and refund broadcasts. Pending work remains queued.
+    PAYOUTS_PAUSED: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
     CRON_SECRET: z.string().min(32),
     // One bearer credential for GAR, restricted to this UUID list. Leave unset to disable runtime routes.
     GIGWORK_RUNTIME_TOKEN: z.string().min(32).optional(),

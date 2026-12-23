@@ -2,6 +2,7 @@ import { TransactionNotFoundError, TransactionReceiptNotFoundError, encodeFuncti
 import { db } from "./db/index.js";
 import { config } from "./config.js";
 import { gasAccount, gasWalletAddress, loadEscrowAccount, publicClient } from "./escrow.js";
+import { assertPayoutProcessingEnabled, canStartPayoutProcessing } from "./payout-control.js";
 
 type Settlement = {
   id: string; job_id: string; outcome: "pay_doer" | "refund_client"; recipient: Address;
@@ -160,6 +161,7 @@ async function ensureStageTx(settlement: Settlement, stage: "gas" | "payout" | "
 }
 
 async function sendStage(jobId: string, stage: "gas" | "payout" | "sweep", tx: { raw: Hex; hash: Hash }) {
+  assertPayoutProcessingEnabled(config.PAYOUTS_PAUSED);
   try { return await sendPersisted(tx.raw, tx.hash); }
   catch (error) {
     if (error instanceof StaleTxError)
@@ -169,6 +171,7 @@ async function sendStage(jobId: string, stage: "gas" | "payout" | "sweep", tx: {
 }
 
 export async function processSettlement(jobId: string) {
+  if (!canStartPayoutProcessing(config.PAYOUTS_PAUSED)) return;
   const lease = await db.query(
     `UPDATE job_settlements SET lease_until=now()+interval '5 minutes',attempts=attempts+1,updated_at=now()
      WHERE job_id=$1 AND status='pending' AND (lease_until IS NULL OR lease_until<now()) RETURNING id`, [jobId]);
